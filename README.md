@@ -2,7 +2,8 @@
 
 A single ComfyUI node that turns the split "TextSepPromt" workflow (Location / Dress /
 Pose / Base / LoRA / Style / Negative / Camera / Image reference) into one
-consistency-aware prompt composer.
+consistency-aware prompt composer. It also ships a saved-prompt library and a
+metadata-aware image saver.
 
 ## Why
 
@@ -22,18 +23,19 @@ in the chosen style, never as a style override.
 2. Assembles a role-tagged instruction and runs the selected backend.
 3. Prepends `lora_triggers` verbatim to the result (they are never rewritten).
 4. Outputs `positive`, `negative` (style negative + user negative, gated by `use_negative`),
-   and `structured_prompt` (the instruction sent to the model, for debugging).
+   `structured_prompt` (the instruction sent to the model), character/content/monetization
+   metadata and `used_preset_tags`.
 
 ## Gated fields
 
-Every field except `base_prompt` is behind a `use_*` toggle. The field is hidden in the UI
-until its toggle is enabled, and a disabled field is ignored when composing the prompt:
+Every content field is behind a `use_*` toggle. The field is hidden in the UI until its
+toggle is enabled, and a disabled field is ignored when composing the prompt:
 
-- `use_location`, `use_lighting`, `use_character`, `use_dress`, `use_pose`, `use_camera`,
-  `use_lora`, `use_style`, `use_negative`, `use_system_prompt`.
+- `use_location`, `use_lighting`, `use_character`, `use_dress`, `use_pose`, `use_emotion`,
+  `use_camera`, `use_lora`, `use_style`, `use_negative`, `use_system_prompt`.
 
-This is handled by the `web/text_sep_prompt.js` frontend extension. The `clip` input and the
-per-field reference images below are optional sockets (they activate by being connected).
+This is handled by `web/text_sep_prompt.js`. The `clip` input and per-field reference
+image sockets are optional and activate by being connected.
 
 ### Field roles
 
@@ -45,9 +47,55 @@ per-field reference images below are optional sockets (they activate by being co
 | `dress` | clothing and equipment |
 | `pose` | pose/action |
 | `base_prompt` | extra base prompt (always active) |
+| `emotion` | facial expression and mood |
 | `camera` | camera angle / framing |
 
-### Text vs reference image priority
+## Preset picker
+
+The custom widget manages preset libraries per field (`presets.json` + user presets in
+`custom_presets.json`). It supports:
+
+- enable/disable presets per field (`preset_state`);
+- add/edit/delete presets;
+- tag filters and manual tag editing (`preset_tags.json`);
+- status tiers `T1`/`T2`/`T3` for `character`, `location`, `dress` (`status_tiers.json`);
+- character monetization tier `Free`/`Plus`/`Star` stored on the character preset;
+- `Randomize` with per-batch content levels (`random_content_mix`), optional
+  `partner_scene`, and tag-aware compatibility.
+
+Tags are given by the LLM only for content fields. `style` and `negative` are
+intentionally excluded from auto-tagging.
+
+### Randomize
+
+`Randomize` picks compatible location, dress, pose, camera and emotion presets using
+preset tags and compatibility groups. In batch mode it fills each field with one line per
+batch according to `random_content_mix` and stores the internal plan in
+`random_content_levels`. The plan is cleared when batch fields or batch settings are
+edited manually.
+
+## Batch mode
+
+Enable `batch_mode` and write one value per line in each enabled field. The node emits one
+prompt per line; fields with fewer lines cycle back to their first lines. `max_batches`
+caps the number of output rows. Widget lines are numbered automatically in batch mode.
+
+## Library Mode
+
+Turn on `Library Mode` in the picker to reuse a saved Positive/Negative prompt instead of
+composing through the LLM. Saved prompts are written by the `Save Promt` node
+(`TextSepSavePrompt`) into `data/saved_prompts.json`, grouped by name, and can be filtered
+by source tags and deleted from the library UI.
+
+## Save Image (Meta)
+
+`Text Sep Save Image (Meta)` (`TextSepSaveImage`) saves incoming images to the output
+folder with the standard `filename_prefix` behaviour, appends
+`_<ContentClass>_<Monetization>` to the filename, and embeds metadata (`character`,
+`content`, `monetization`, `value`) into the PNG text chunks. Non-Latin-1 values are
+written as `iTXt` by Pillow.
+
+## Text vs reference image priority
 
 `reference_priority` selects who wins when a text field and its reference image disagree on
 the same role:
@@ -70,8 +118,7 @@ Each content field has its own optional reference image socket:
 A reference image is used only while its field is enabled. The images are passed to the
 model in order with a role label ("Image 1 = LOCATION reference", ...), and the consistency
 contract tells the model to read each image strictly for its own role, always re-expressing
-the result in the chosen `STYLE`. So a realistic castle reference + an anime pose reference
-+ a 3D character reference still yield a single coherent prompt in the selected style.
+the result in the chosen `STYLE`.
 
 Reference images are downscaled to 1024 on the longer edge before being sent to the model
 (the same as the `ResizeImagesByLongerEdge` step in the original "Prompt Enhancer" subgraph),
@@ -84,25 +131,17 @@ For precise pose transfer there are two options, both fed into the `pose` role:
 1. **Skeleton image** — connect the `IMAGE` output of the `DWPose Estimator`
    (`comfyui_controlnet_aux`) to `pose_image`. The VL model reads a clean stick figure
    instead of the raw photo (no style/clothing/background noise).
-
 2. **Keypoints (deterministic)** — connect the `POSE_KEYPOINT` output of `DWPose Estimator`
    to `pose_keypoints`. The node converts the 18 body + face + hand keypoints into a precise
-   text description (orientation, arm/leg direction and bend, sitting/standing) and merges it
-   into the pose text, without relying on the VL model's interpretation.
+   text description and merges it into the pose text.
 
 Both work with the `use_pose` toggle.
-
-## Batch poses
-
-Enable `pose_batch` and write one pose per line in the `pose` field. The node emits one
-prompt per line (capped by `max_poses`, empty lines skipped), so the downstream graph runs
-once per pose — the same as the old `POSE - batch` (`easy promptLine`) node. A list node
-such as `easy promptLine` connected to `pose` also batches, exactly as before.
 
 ## Backends
 
 - **llama.cpp (GGUF)** — reuses `ComfyUI-LLM-text-processor` (the Qwen path behind
   "Prompt Enhancer — Krea2"). Uses the `model` / `mmproj` combos from `models/LLM`.
+  Required for auto-tagging via **Evaluate tags**.
 - **gemma (ModelLLM)** — reuses `comfy_extras/nodes_textgen.TextGenerateV2` (the generic
   multimodal path, matching the gemma model behind "Promt Gen_gemma4_12b"). Supports
   multiple reference images and a custom `system_prompt`. Requires the `clip` (ModelLLM)
@@ -110,7 +149,29 @@ such as `easy promptLine` connected to `pose` also batches, exactly as before.
 
 `system_prompt` is optional; the consistency rules are always appended to it.
 
+## Outputs
+
+| Output | Description |
+|---|---|
+| `positive` | final consistent positive prompt (LoRA triggers + reconciled prompt), per batch |
+| `negative` | combined negative prompt (style negative + user negative + frame rules), or empty |
+| `structured_prompt` | role-tagged instruction sent to the model, for debugging |
+| `character_name` | selected character preset name |
+| `content_class` | `Dressed` / `Lingerie` / `Edge` / `Nude` / `Explicit` / `Sex` per batch |
+| `monetization` | `Free` / `Paid` per batch |
+| `character_value` | heroine tier: `Free` / `Plus` / `Star` |
+| `used_preset_tags` | JSON list of preset tags used per batch positive |
+
 ## Install
 
-Copy the `TextSepPrompt` folder into `custom_nodes/`, then restart ComfyUI. The node
-appears under **TextSepPrompt → Text Sep Prompt (Consistent)**.
+Copy the `TextSepPrompt` folder into `custom_nodes/`, then restart ComfyUI. The nodes
+appear under **TextSepPrompt**:
+
+- `Text Sep Prompt (Consistent)`
+- `Text Sep Save Image (Meta)`
+- `Save Promt`
+
+The `data/` folder must contain `presets.json`, `custom_presets.json`,
+`preset_tags.json`, `character_bios.json`, `outfit_owners.json` and `status_tiers.json`.
+`data/saved_prompts.json` is created automatically on first save; `data/refs/` is an
+optional legacy asset folder not referenced by the current code.

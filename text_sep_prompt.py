@@ -352,16 +352,18 @@ TAG_SYSTEM = (
 )
 
 PRESET_TAGS_PATH = Path(__file__).parent / "data" / "preset_tags.json"
+_PRESET_TAGS_LOCK = threading.RLock()
 
 
 def _load_preset_tags():
-    if not PRESET_TAGS_PATH.exists():
-        return {}
-    try:
-        data = json.loads(PRESET_TAGS_PATH.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    with _PRESET_TAGS_LOCK:
+        if not PRESET_TAGS_PATH.exists():
+            return {}
+        try:
+            data = json.loads(PRESET_TAGS_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        return data if isinstance(data, dict) else {}
 
 
 _CHARACTER_BIOS_PATH = Path(__file__).parent / "data" / "character_bios.json"
@@ -379,10 +381,26 @@ def _character_bios():
 
 def _save_preset_tags(data):
     """Atomically persist tags so a failed run cannot leave a partial JSON file."""
-    payload = json.dumps(data, ensure_ascii=False, indent=2)
-    temp_path = PRESET_TAGS_PATH.with_suffix(PRESET_TAGS_PATH.suffix + ".tmp")
-    temp_path.write_text(payload, encoding="utf-8")
-    os.replace(temp_path, PRESET_TAGS_PATH)
+    with _PRESET_TAGS_LOCK:
+        payload = json.dumps(data, ensure_ascii=False, indent=2)
+        temp_path = PRESET_TAGS_PATH.with_suffix(PRESET_TAGS_PATH.suffix + ".tmp")
+        temp_path.write_text(payload, encoding="utf-8")
+        os.replace(temp_path, PRESET_TAGS_PATH)
+
+
+def _merge_preset_tags(field_updates):
+    if not field_updates:
+        return
+    with _PRESET_TAGS_LOCK:
+        data = _load_preset_tags()
+        for field, updates in field_updates.items():
+            if not updates:
+                continue
+            field_tags = data.get(field)
+            if not isinstance(field_tags, dict):
+                field_tags = data[field] = {}
+            field_tags.update(updates)
+        _save_preset_tags(data)
 
 
 _TAG_JOB = {
@@ -492,9 +510,11 @@ def _tag_missing_presets(backend, model, mmproj, chunk_size=20, max_length=1024,
 
     library = _load_presets()
     if force:
-        existing = _load_preset_tags()
-        tags = {field: existing[field] for field in TAG_SKIP_FIELDS
-                if isinstance(existing.get(field), dict)}
+        with _PRESET_TAGS_LOCK:
+            existing = _load_preset_tags()
+            tags = {field: existing[field] for field in TAG_SKIP_FIELDS
+                    if isinstance(existing.get(field), dict)}
+            _save_preset_tags(tags)
     else:
         tags = _load_preset_tags()
     bios = _character_bios()
@@ -503,7 +523,9 @@ def _tag_missing_presets(backend, model, mmproj, chunk_size=20, max_length=1024,
     for field, entries in library.items():
         if field in TAG_SKIP_FIELDS:
             continue
-        field_tags = tags.setdefault(field, {})
+        field_tags = tags.get(field)
+        if not isinstance(field_tags, dict):
+            field_tags = {}
         # Empty lists and missing keys are both untagged.
         missing = [entry for entry in entries if not field_tags.get(entry["name"])]
         if missing:
@@ -513,7 +535,6 @@ def _tag_missing_presets(backend, model, mmproj, chunk_size=20, max_length=1024,
     done = tagged = empty = failed = 0
     sample = ""
     for field, missing in missing_by_field.items():
-        field_tags = tags[field]
         for start in range(0, len(missing), chunk_size):
             chunk = missing[start:start + chunk_size]
             if field == "character":
@@ -538,10 +559,11 @@ def _tag_missing_presets(backend, model, mmproj, chunk_size=20, max_length=1024,
                     progress(done, total, tagged, empty, failed, sample)
                 continue
 
+            chunk_updates = {}
             for index, entry in enumerate(chunk, 1):
                 found = parsed.get(index)
                 if found:
-                    field_tags[entry["name"]] = found
+                    chunk_updates[entry["name"]] = found
                     tagged += 1
                 else:
                     # Do not write []: an empty tag list means still missing and
@@ -552,11 +574,10 @@ def _tag_missing_presets(backend, model, mmproj, chunk_size=20, max_length=1024,
             done += len(chunk)
             # Persist as we go. A timeout/restart later in a large run will not
             # discard all successful earlier chunks.
-            _save_preset_tags(tags)
+            _merge_preset_tags({field: chunk_updates})
             if progress:
                 progress(done, total, tagged, empty, failed, sample)
 
-    _save_preset_tags(tags)
     return {"tagged": tagged, "empty": empty, "failed": failed, "sample": sample}
 
 
@@ -725,11 +746,12 @@ def _save_status_tiers(data):
 
 def _rename_preset_references(field, old_name, new_name):
     """Carry tags and character ownership over to a renamed preset."""
-    tags = _load_preset_tags()
-    field_tags = tags.get(field)
-    if isinstance(field_tags, dict) and old_name in field_tags:
-        field_tags[new_name] = field_tags.pop(old_name)
-        _save_preset_tags(tags)
+    with _PRESET_TAGS_LOCK:
+        tags = _load_preset_tags()
+        field_tags = tags.get(field)
+        if isinstance(field_tags, dict) and old_name in field_tags:
+            field_tags[new_name] = field_tags.pop(old_name)
+            _save_preset_tags(tags)
     if field in STATUS_TIER_FIELDS:
         tiers = _load_status_tiers()
         field_tiers = tiers.get(field)
@@ -755,17 +777,23 @@ def _rename_preset_references(field, old_name, new_name):
 
 
 def _remove_preset_references(field, name):
-    tags = _load_preset_tags()
-    field_tags = tags.get(field)
-    if isinstance(field_tags, dict) and name in field_tags:
-        del field_tags[name]
-        _save_preset_tags(tags)
+    with _PRESET_TAGS_LOCK:
+        tags = _load_preset_tags()
+        field_tags = tags.get(field)
+        if isinstance(field_tags, dict) and name in field_tags:
+            del field_tags[name]
+            _save_preset_tags(tags)
     if field in STATUS_TIER_FIELDS:
         tiers = _load_status_tiers()
         field_tiers = tiers.get(field)
         if isinstance(field_tiers, dict) and name in field_tiers:
             del field_tiers[name]
             _save_status_tiers(tiers)
+    if field == "character":
+        bios = _character_bios()
+        if name in bios:
+            del bios[name]
+            _write_json_atomic(_CHARACTER_BIOS_PATH, bios)
     owners = _load_outfit_owners()
     changed = False
     field_owners = owners.get(field)
@@ -1232,7 +1260,7 @@ def _build_lora_context(lora_state):
     return "\n".join(lines)
 
 
-def _build_user_prompt(style, camera, location, lighting, character, dress, pose, base, image_mapping="", emotion="", loras="", allow_partner=False, content_class=""):
+def _build_user_prompt(style, camera, location, lighting, character, dress, pose, base, image_mapping="", emotion="", loras="", content_class=""):
     content_class = str(content_class).lower()
     explicit = content_class in ("explicit", "sex")
     if explicit and (location or "").strip():
@@ -1704,7 +1732,10 @@ class TextSepPrompt:
         _names, styles = _load_styles()
 
         library = _load_presets()
-        character_names = ", ".join(_selected_preset_names(preset_state, "character", library))
+        character_names = (
+            ", ".join(_selected_preset_names(preset_state, "character", library))
+            if use_character else ""
+        )
         batched = {}
         def presets(field, batch=0):
             texts = _selected_preset_texts(preset_state, field, library)
@@ -1843,7 +1874,7 @@ class TextSepPrompt:
                 style_prompt, pick("camera"), pick("location"), pick("lighting"),
                 character_text, pick("dress"), one_pose, base_prompt,
                 image_mapping, emotion_text, lora_context,
-                allow_partner=bool(partner_scene), content_class=content_class,
+                content_class=content_class,
             )
             if backend == BACKEND_GGUF:
                 reconciled = _run_gguf(
@@ -1934,7 +1965,9 @@ class TextSepPrompt:
 
         # Monetization tier of the selected heroine: an explicit widget choice
         # wins, "auto" reads the tier stored on the character preset itself.
-        if character_value in ("Free", "Plus", "Star"):
+        if not use_character:
+            resolved_value = ""
+        elif character_value in ("Free", "Plus", "Star"):
             resolved_value = character_value
         else:
             chosen_chars = _selected_preset_names(preset_state, "character", library)
@@ -1942,7 +1975,7 @@ class TextSepPrompt:
             if chosen_chars:
                 for entry in library.get("character", []):
                     if entry["name"] == chosen_chars[0]:
-                        resolved_value = entry.get("value", "")
+                        resolved_value = entry.get("value") or "Free"
                         break
 
         return (positives, negative, structured, character_names,
@@ -2126,20 +2159,29 @@ if PromptServer is not None:
         if not name or value not in ("Free", "Plus", "Star"):
             return web.json_response(
                 {"error": 'name and value (Free|Plus|Star) are required'}, status=400)
-        data = _load_custom_presets()
-        found = False
-        for entry in data.get("character", []):
-            if entry.get("name") == name:
-                entry["value"] = value
-                found = True
-                break
-        if not found:
-            return web.json_response(
-                {"error": f"character preset not found in custom presets: {name}"}, status=404)
-        try:
-            _save_custom_presets(data)
-        except OSError as error:
-            return web.json_response({"error": str(error)}, status=500)
+        with _PRESETS_LOCK:
+            stores = [(_load_custom_presets(), _save_custom_presets),
+                      (_load_base_presets(), _save_base_presets)]
+            found = False
+            saved = False
+            for data, save in stores:
+                for entry in data.get("character", []):
+                    if entry.get("name") == name:
+                        entry["value"] = value
+                        found = True
+                        break
+                if found:
+                    try:
+                        save(data)
+                        saved = True
+                    except OSError as error:
+                        return web.json_response({"error": str(error)}, status=500)
+                    break
+            if not found:
+                return web.json_response(
+                    {"error": f"character preset not found: {name}"}, status=404)
+            if not saved:
+                return web.json_response({"error": "failed to save value"}, status=500)
         return web.json_response({"name": name, "value": value})
 
     @PromptServer.instance.routes.post("/textsepprompt/tiers/set")
@@ -2198,12 +2240,16 @@ if PromptServer is not None:
                 clean.append(tag)
         if len(clean) > 12:
             return web.json_response({"error": "too many tags (max 12)"}, status=400)
-        data = _load_preset_tags()
-        data.setdefault(field, {})[name] = clean
-        try:
-            _save_preset_tags(data)
-        except OSError as error:
-            return web.json_response({"error": str(error)}, status=500)
+        with _PRESET_TAGS_LOCK:
+            data = _load_preset_tags()
+            field_tags = data.get(field)
+            if not isinstance(field_tags, dict):
+                field_tags = data[field] = {}
+            field_tags[name] = clean
+            try:
+                _save_preset_tags(data)
+            except OSError as error:
+                return web.json_response({"error": str(error)}, status=500)
         return web.json_response({"field": field, "name": name, "tags": clean})
 
     @PromptServer.instance.routes.post("/textsepprompt/tags")

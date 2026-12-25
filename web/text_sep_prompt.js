@@ -505,6 +505,7 @@ function installBatchMap() {
     let timer = 0;
     w.callback = (...args) => {
       const result = callback?.apply(w, args);
+      this._tspClearContentLevels?.();
       this._tspUpdateBatchMap?.();
       if (widgetByName(this, "batch_mode")?.value) {
         clearTimeout(timer);
@@ -521,6 +522,7 @@ function installBatchMap() {
     w.callback = (...args) => {
       const result = callback?.apply(w, args);
       if (name === "batch_mode") renumberBatchFields(this, !!w.value);
+      this._tspClearContentLevels?.();
       this._tspUpdateBatchMap?.();
       this._tspUpdateContentMix?.();
       return result;
@@ -624,6 +626,15 @@ function installPresetPicker() {
   if (contentMixWidget) hideWidget(contentMixWidget);
   const contentLevelsWidget = widgetByName(this, "random_content_levels");
   if (contentLevelsWidget) hideWidget(contentLevelsWidget);
+  this._tspClearContentLevels = () => {
+    if (this._tspRandomizing) return;
+    const widget = widgetByName(this, "random_content_levels");
+    if (!widget || widget.value === "[]") return;
+    widget.value = "[]";
+    this.properties = this.properties || {};
+    this.properties.random_content_levels = "[]";
+    this.setDirtyCanvas?.(true, true);
+  };
   const state = parsePresetState(stateWidget?.value);
   const expanded = new Set();
   const tagFilter = {};
@@ -702,6 +713,7 @@ function installPresetPicker() {
     this.properties.preset_state = stateWidget?.value || "{}";
     this.properties.library_mode = uiMode === "library";
     this.properties.library_prompt_id = libraryIdWidget?.value || "";
+    if (widgetByName(this, "batch_mode")?.value) this._tspClearContentLevels?.();
     this._tspUpdateBatchMap?.();
     this.setDirtyCanvas?.(true, true);
   };
@@ -769,24 +781,6 @@ function installPresetPicker() {
   // shock ...). Randomize must not hand them to a neutral scene: the model then
   // distorts the face instead of changing only the expression.
   const MORPHING_EMOTION = /\b(cry|crying|tears?|sad|sob|angry|anger|glare|snarl|disgust|gag|grimace|fear|fright|scared|scow\w*|contempt|distaste|frown|wince|pursed|puffed|duck-face|cartoon|shock|trembl|scream)/i;
-  // a pose may require a surface the location must actually contain
-  const SURFACES = [
-    [/bed/, /bed|couch|sofa/],
-    [/bathtub|\bbath\b/, /bathtub|bath/],
-    [/couch|sofa|armchair/, /couch|sofa|armchair|chairs/],
-    [/pool table/, /pool table/],
-    [/washing machine/, /washing machine|laundry/],
-    [/windowsill|window sill/, /windowsill|window sill/],
-    [/workbench/, /workbench|workshop|garage/],
-    [/dresser|wardrobe|closet/, /dresser|wardrobe|closet|clothes/],
-    [/counter|tabletop/, /counter|table|bar/],
-    [/\btable\b/, /table/],
-    [/chair/, /chair|couch|sofa/],
-    [/\bfloor\b/, /floor|ground/],
-    // lying poses need a real surface to lie on — not a wet street, alley or
-    // balcony slab with no bed/floor/ground/rug/beach mentioned
-    [/\blying\b|\bprone\b|\bsupine\b|on her stomach|on her back/, /bed|floor|ground|sand|grass|rug|carpet|sheet|mattress|couch|sofa|bench|beach|towel|blanket|deck|plank|pillow|mat\b/],
-  ];
   const groupConflicts = (aTags, bTags) => {
     let count = 0;
     for (const members of Object.values(TAG_GROUPS)) {
@@ -796,11 +790,6 @@ function installPresetPicker() {
     }
     return count;
   };
-  const groupConflict = (aTags, bTags) => groupConflicts(aTags, bTags) > 0;
-  const missingSurfaces = (poseText, locationText) => SURFACES
-    .filter(([poseRe]) => poseRe.test(poseText))
-    .filter(([, locRe]) => !locRe.test(locationText))
-    .map(([, locRe]) => String(locRe));
 
   const updateContentMixVisibility = () => {
     const visible = !!widgetByName(this, "batch_mode")?.value;
@@ -905,18 +894,17 @@ function installPresetPicker() {
       const tagged = entries.filter((entry) => tagsOf(field, entry.name).length);
       const candidates = tagged.length ? tagged : entries;
       // Ranked choice instead of hard filters + blind fallback: a single
-      // violating dimension (wrong indoor/outdoor, missing surface, wrong mood)
-      // is penalised but cannot empty the pool and force a bad pick. A location
-      // or dress richer than the character's tier gets a soft penalty too.
+      // violating dimension (wrong indoor/outdoor, wrong mood) is penalised but
+      // cannot empty the pool and force a bad pick. A location or dress richer
+      // than the character's tier gets a soft penalty too.
       const ranked = candidates.map((entry) => {
         const tags = tagsOf(field, entry.name);
         const conflicts = groupConflicts(vetoTags, tags);
-        const surfaces = 0;
         const overlap = tags.filter((tag) => sceneTags.has(tag)).length;
         const tier = tierOverflowOf(entry);
-        return { entry, conflicts, surfaces, overlap, tier };
+        return { entry, conflicts, overlap, tier };
       });
-      const score = (row) => row.overlap - 3 * row.conflicts - 3 * row.surfaces - 3 * row.tier;
+      const score = (row) => row.overlap - 3 * row.conflicts - 3 * row.tier;
       if (allCandidates) {
         const rankedEntries = ranked.sort((a, b) => score(b) - score(a)).map((row) => row.entry);
         const rankedNames = new Set(rankedEntries.map((entry) => entry.name));
@@ -1153,19 +1141,24 @@ function installPresetPicker() {
         const emotion = roll("emotion", lineTags, lineVeto, new Set());
         lines.emotion.push(emotion ? emotion.text : "");
       }
-      if (levelsWidget) levelsWidget.value = JSON.stringify(pickedLevels);
-      if (partnerWidget) partnerWidget.value = !!partnerEnabled;
-      for (const field of fieldsRoll) {
-        const w = widgetByName(this, field);
-        if (w) {
-          w.value = lines[field].join("\n");
-          renumberBatchField(w, true);
+      this._tspRandomizing = true;
+      try {
+        if (levelsWidget) levelsWidget.value = JSON.stringify(pickedLevels);
+        if (partnerWidget) partnerWidget.value = !!partnerEnabled;
+        for (const field of fieldsRoll) {
+          const w = widgetByName(this, field);
+          if (w) {
+            w.value = lines[field].join("\n");
+            renumberBatchField(w, true);
+          }
+          // widget lines are now the source of truth for the batch
+          state[field] = {};
         }
-        // widget lines are now the source of truth for the batch
-        state[field] = {};
+        this._tspUpdateBatchMap?.();
+        sync();
+      } finally {
+        this._tspRandomizing = false;
       }
-      this._tspUpdateBatchMap?.();
-      sync();
       render();
       return;
     }
@@ -1629,7 +1622,6 @@ function installPresetPicker() {
 
     const toolbar = document.createElement("div");
     toolbar.className = "tsp-preset-toolbar";
-    toolbar.className = "tsp-preset-toolbar";
     const clear = document.createElement("button");
     clear.className = "tsp-preset-clear";
     clear.type = "button";
@@ -1828,18 +1820,19 @@ function installPresetPicker() {
         const name = document.createElement("label");
         name.textContent = entry.name;
         name.title = tags.length ? `${entry.text}\n\ntags: ${tags.join(", ")}` : entry.text;
-        if (field === "character" && entry.value) {
+        if (field === "character") {
           const badge = document.createElement("span");
+          const charValue = entry.value || "Free";
           badge.className = "tsp-preset-value";
-          badge.dataset.value = entry.value || "Free";
-          badge.textContent = entry.value || "Free";
-          badge.title = `Monetization tier: ${entry.value || "Free"} — click to switch Free → Plus → Star`;
+          badge.dataset.value = charValue;
+          badge.textContent = charValue;
+          badge.title = `Monetization tier: ${charValue} — click to switch Free → Plus → Star`;
           badge.style.cursor = "pointer";
           badge.onclick = async (event) => {
             event.preventDefault();
             event.stopPropagation();
             const order = ["Free", "Plus", "Star"];
-            const next = order[(order.indexOf(entry.value || "Free") + 1) % order.length];
+            const next = order[(order.indexOf(charValue) + 1) % order.length];
             try {
               const response = await fetch("/textsepprompt/value/set", {
                 method: "POST",
@@ -2027,7 +2020,8 @@ app.registerExtension({
         syncWidgetVisibility(this);
       }
       if (BATCH_FIELDS.some(([field]) => name === field || name === `use_${field}`)
-          || name === "batch_mode" || name === "max_batches") {
+          || name === "batch_mode" || name === "max_batches" || name === "partner_scene") {
+        this._tspClearContentLevels?.();
         this._tspUpdateBatchMap?.();
         this._tspUpdateContentMix?.();
         if (Object.prototype.hasOwnProperty.call(VISIBILITY, name)) {
