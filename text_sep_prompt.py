@@ -1249,7 +1249,8 @@ def _build_user_prompt(style, camera, location, lighting, character, dress, pose
     if explicit:
         note += "\n\nSTRICT ADULT CONTENT FRAMING: for Explicit or Sex content, do not include any background people, crowd, cosplayers, guests, staff, passers-by, audience, reflections of other people, or unrelated body parts. If LOCATION is a public venue, show it completely empty and deserted and omit every mention of people. The only people allowed are the heroine and, only when the explicit POSE / ACTION requires him, the single adult male partner."
     if content_class == "sex":
-        note += "\n\nSEX CLOTHING GUARANTEE: the heroine must be fully nude/unclothed during the Sex action. Do not retain, restore, or invent clothing from the character reference. This is a hard requirement, not a style suggestion."
+        if _dress_explicitly_undressed(dress):
+            note += "\n\nSEX CLOTHING GUARANTEE: the heroine must be fully nude/unclothed during the Sex action. Do not retain, restore, or invent clothing from the character reference. This is a hard requirement, not a style suggestion."
         note += "\n\nSEX ACT: the act named in POSE / ACTION is the subject of the image. Describe it explicitly (who does what to whom, with which body parts) and keep it visible in the frame; never replace it with a neutral pose or with the surrounding intimacy."
     if PENETRATION_POSE_RE.search(pose or ""):
         note += "\n\nPENETRATION GEOMETRY: his erect cock is inside her body with his pelvis pressed flush against her hips or buttocks and no gap between them; describe his cock entering and remaining inside her pussy (or ass when POSE says so), with only the base of his shaft visible where their bodies meet. Show the point of penetration from a side or three-quarter angle so it is not hidden behind a body; never show his penis hanging or resting outside her body."
@@ -1684,13 +1685,7 @@ class TextSepPrompt:
             positives = [str(record.get("positive", ""))]
             negative = str(record.get("negative", ""))
             content_class, monetization = _classify_content(positives[0], "")
-            if content_class == "Sex":
-                if not _dress_explicitly_undressed(positives[0]):
-                    raise ValueError(
-                        "TextSepPrompt: this saved Sex prompt does not clearly specify a "
-                        "fully nude, unclothed heroine. Edit the saved prompt or select a "
-                        "different record; it was blocked to prevent clothed Sex content."
-                    )
+            if content_class == "Sex" and _dress_explicitly_undressed(positives[0]):
                 positives[0] = f"{positives[0].rstrip(' ,.;')} {SEX_NUDE_PROMPT_SUFFIX}"
             tags = list(record.get("tags", []))
             return (positives, negative, [positives[0]], "",
