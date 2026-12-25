@@ -714,11 +714,19 @@ META_NEEDS_VALUES = ("bed", "bath", "seat", "table", "window", "wall", "mirror",
 META_FRAMING_VALUES = ("closeup", "medium", "full-body")
 META_BOOL_FIELDS = {
     "dress": ("undressed",),
-    "pose": ("partner", "solo", "pov", "explicit_act"),
+    "pose": ("partner", "solo", "pov", "explicit_act", "hands_occupied"),
     "location": ("crowd",),
-    "camera": ("pov",),
+    "camera": ("pov", "selfie", "over_shoulder"),
     "emotion": ("negative", "passionate", "morphing"),
 }
+_META_POSE_HANDS_BUSY_RE = re.compile(
+    r"\b(?:both hands|hands (?:gripping|folded|clasped|behind|braced|planted|resting|flat|cupped|covering)|"
+    r"hands on (?:her )?(?:hips|waist|knees|thighs|head|chest|face)|"
+    r"one hand .{0,30} other hand|hand bra)\b", re.IGNORECASE)
+_META_CAMERA_SELFIE_RE = re.compile(
+    r"\bselfie\b|phone camera|phone visible|camera held|arm'?s length|handheld", re.IGNORECASE)
+_META_CAMERA_OVER_SHOULDER_RE = re.compile(
+    r"\bover[- ](?:the[- ])?shoulder\b|past the subject", re.IGNORECASE)
 _META_POV_POSE_RE = re.compile(
     r"\bpov\b|first[- ]person|point of view|view from (?:his|the|above|behind)|"
     r"from his (?:eyes|waist|hands|shoulders)", re.IGNORECASE)
@@ -774,6 +782,7 @@ def _default_preset_meta(field, entry, tags=None):
             "solo": "alone" in tags or bool(_META_SOLO_POSE_RE.search(combined)),
             "pov": "pov" in tags or bool(_META_POV_POSE_RE.search(combined)),
             "explicit_act": level == "explicit",
+            "hands_occupied": bool(_META_POSE_HANDS_BUSY_RE.search(text)),
             "needs": list(dict.fromkeys(needs)),
         }
     if field == "location":
@@ -805,7 +814,12 @@ def _default_preset_meta(field, entry, tags=None):
             framing = "full-body"
         else:
             framing = "medium"
-        return {"pov": pov, "framing": framing}
+        return {
+            "pov": pov,
+            "framing": framing,
+            "selfie": bool(_META_CAMERA_SELFIE_RE.search(combined)),
+            "over_shoulder": bool(_META_CAMERA_OVER_SHOULDER_RE.search(combined)),
+        }
     if field == "emotion":
         return {
             "negative": "negative" in tags,
@@ -1219,7 +1233,7 @@ PRIORITY_IMAGE_WINS = "When a text field and its reference image describe the sa
 
 NEGATIVE_MAX_TOKENS = 384
 
-NEGATIVE_SYSTEM = """You are a negative-prompt composer for an image generator. Given the positive prompt and the style/user negative hints, write ONE SHORT negative prompt: at most 15 comma-separated phrases (single words or short phrases) describing only what must be avoided — bad anatomy, artifacts, and anything that contradicts the requested style or content. Unless the requested style explicitly asks for illustration or anime, always include the phrases "anime, cartoon, cel shading, flat illustration" — including when no style is specified. Do NOT repeat any phrase. Output ONLY the negative prompt on a single line — no headings, no explanations."""
+NEGATIVE_SYSTEM = """You are a negative-prompt composer for an image generator. Given the positive prompt and the mandatory negative hints, write ONE compact negative prompt: up to 40 comma-separated phrases (single words or short phrases) describing only what must be avoided — bad anatomy, artifacts, and anything that contradicts the requested style or content. You MUST include every phrase from STYLE NEGATIVE, PRESET NEGATIVE, USER NEGATIVE and FRAME RULES; do not omit or reword them. Unless the requested style explicitly asks for illustration or anime, always include the phrases "anime, cartoon, cel shading, flat illustration" — including when no style is specified. Do NOT repeat any phrase. Output ONLY the negative prompt on a single line — no headings, no explanations."""
 
 
 def _effective_system(user_system, reference_priority="text wins", camera_weight=1.0):
@@ -1527,16 +1541,30 @@ def _build_user_prompt(style, camera, location, lighting, character, dress, pose
     return image_mapping + body
 
 
-def _build_negative_prompt(style_negative, user_negative, positive, frame_rules=""):
+def _build_negative_prompt(style_negative, user_negative, positive, frame_rules="", preset_negative=""):
     lines = []
     if (style_negative or "").strip():
-        lines.append(f"STYLE NEGATIVE: {style_negative.strip()}")
+        lines.append(f"STYLE NEGATIVE (must appear): {style_negative.strip()}")
+    if (preset_negative or "").strip():
+        lines.append(f"PRESET NEGATIVE (must appear): {preset_negative.strip()}")
     if (user_negative or "").strip():
-        lines.append(f"USER NEGATIVE: {user_negative.strip()}")
+        lines.append(f"USER NEGATIVE (must appear): {user_negative.strip()}")
     if (frame_rules or "").strip():
         lines.append(f"FRAME RULES (must appear as negative phrases): {frame_rules.strip()}")
     lines.append(f"POSITIVE PROMPT: {positive}")
     return "\n".join(lines) + "\n\nWrite one negative prompt."
+
+
+def _join_negative_parts(*parts):
+    result = []
+    seen = set()
+    for part in parts:
+        for item in str(part or "").split(","):
+            phrase = item.strip()
+            if phrase and phrase.lower() not in seen:
+                seen.add(phrase.lower())
+                result.append(phrase)
+    return ", ".join(result)
 
 
 def _truncate_negative(text, max_chars=800):
@@ -1548,6 +1576,42 @@ def _truncate_negative(text, max_chars=800):
     if idx > max_chars // 2:
         cut = cut[:idx]
     return cut
+
+
+def _validate_scene_pair(pose_text, camera_text, pose_meta, camera_meta, partner_scene):
+    """Validate camera/pose metadata before generation; return adjusted camera text."""
+    pose_meta = pose_meta if isinstance(pose_meta, dict) else {}
+    camera_meta = camera_meta if isinstance(camera_meta, dict) else {}
+    camera_text = str(camera_text or "").strip()
+    pose_pov = bool(pose_meta.get("pov"))
+    camera_pov = bool(camera_meta.get("pov"))
+    if pose_meta.get("partner") and not partner_scene:
+        raise ValueError(
+            "TextSepPrompt: selected POSE requires an adult partner, but partner_scene is off. "
+            "Enable partner_scene or choose a solo pose."
+        )
+    if camera_text and pose_pov and not camera_pov:
+        raise ValueError(
+            "TextSepPrompt: POV pose requires a POV camera (or leave the camera field empty)."
+        )
+    if camera_text and camera_pov and not pose_pov:
+        raise ValueError(
+            "TextSepPrompt: POV camera requires a POV pose."
+        )
+    if camera_text and camera_meta.get("selfie") and pose_meta.get("hands_occupied"):
+        raise ValueError(
+            "TextSepPrompt: selfie camera conflicts with a pose that occupies both hands. "
+            "Choose a different camera or pose."
+        )
+    if camera_text and camera_meta.get("over_shoulder") and not pose_meta.get("partner"):
+        lower = camera_text.lower()
+        if "only her shoulder" not in lower and "her own shoulder" not in lower:
+            camera_text = (
+                camera_text.rstrip(" ,.;")
+                + ", over her own shoulder only, only her shoulder visible in the foreground, "
+                  "no other person"
+            )
+    return camera_text
 
 
 def _frame_rules_for_row(content_class, pose_text):
@@ -1979,7 +2043,23 @@ class TextSepPrompt:
         _names, styles = _load_styles()
 
         library = _load_presets()
-        content_meta = None if batch_mode else _merged_preset_meta(library)[0]
+        preset_meta_map = _merged_preset_meta(library)[0]
+        content_meta = None if batch_mode else preset_meta_map
+        line_meta_index = {}
+        for meta_field in ("pose", "camera"):
+            index = {}
+            for entry in library.get(meta_field, []):
+                key = str(entry.get("text") or "").strip()
+                if key and key not in index:
+                    index[key] = preset_meta_map.get(meta_field, {}).get(entry["name"], {})
+            line_meta_index[meta_field] = index
+
+        def line_meta(field, text):
+            key = str(text or "").strip()
+            if key in line_meta_index.get(field, {}):
+                return line_meta_index[field][key]
+            return _default_preset_meta(field, {"name": "", "text": key})
+
         character_names = (
             ", ".join(_selected_preset_names(preset_state, "character", library))
             if use_character else ""
@@ -2122,10 +2202,16 @@ class TextSepPrompt:
                 )
             content_classes.append(content_class)
             monetizations.append(monetization)
+            camera_line = pick("camera")
+            camera_line = _validate_scene_pair(
+                one_pose, camera_line,
+                line_meta("pose", one_pose), line_meta("camera", camera_line),
+                bool(partner_scene),
+            )
             lora_context = _build_lora_context(lora_state)
             user_prompt = _build_user_prompt(
-                style_prompt, pick("camera"), pick("location"), pick("lighting"),
-                character_text, pick("dress"), one_pose, base_prompt,
+                style_prompt, camera_line, pick("location"), pick("lighting"),
+                character_text, dress_line, one_pose, base_prompt,
                 image_mapping, emotion_text, lora_context,
                 content_class=content_class,
             )
@@ -2173,7 +2259,8 @@ class TextSepPrompt:
             if use_negative:
                 if llm_negative:
                     neg_prompt = _build_negative_prompt(
-                        style_negative, negative_prompt, positive, frame_rules=frame_suffix
+                        style_negative, negative_prompt, positive,
+                        frame_rules=frame_suffix, preset_negative=negative_presets_text,
                     )
                     if backend == BACKEND_GGUF:
                         negative = _run_gguf(
@@ -2191,12 +2278,14 @@ class TextSepPrompt:
                             clip, NEGATIVE_SYSTEM, neg_prompt, None, neg_max_tokens,
                             temperature, top_p, top_k, seed, thinking,
                         )
-                    negative = _truncate_negative((negative + ", " + frame_suffix).strip(" ,"))
+                    fixed_tail = _join_negative_parts(negative_presets_text, frame_suffix)
+                    budget = max(240, 800 - len(fixed_tail) - 2)
+                    negative = _join_negative_parts(
+                        _truncate_negative(negative, budget), fixed_tail)
                 else:
-                    parts = [p for p in (style_negative, negative_presets_text,
-                                         (negative_prompt or "").strip(),
-                                         frame_suffix) if p]
-                    negative = ", ".join(parts)
+                    negative = _join_negative_parts(
+                        style_negative, negative_presets_text,
+                        (negative_prompt or "").strip(), frame_suffix)
             else:
                 negative = ""
             negatives.append(negative)

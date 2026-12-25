@@ -29,6 +29,7 @@ const META_SCHEMA = {
       ["solo", "Solo only"],
       ["pov", "POV pose"],
       ["explicit_act", "Explicit act"],
+      ["hands_occupied", "Both hands occupied"],
     ],
     lists: [["needs", "Required surfaces", META_SURFACES]],
   },
@@ -39,7 +40,11 @@ const META_SCHEMA = {
   },
   camera: {
     levels: false,
-    bools: [["pov", "POV camera"]],
+    bools: [
+      ["pov", "POV camera"],
+      ["selfie", "Selfie / phone camera"],
+      ["over_shoulder", "Over-the-shoulder framing"],
+    ],
     lists: [],
     framing: true,
   },
@@ -821,6 +826,9 @@ function installPresetPicker() {
         solo: !!raw.solo,
         pov: !!raw.pov,
         explicitAct: !!raw.explicit_act,
+        handsOccupied: !!raw.hands_occupied,
+        selfie: !!raw.selfie,
+        overShoulder: !!raw.over_shoulder,
         needs: Array.isArray(raw.needs) ? raw.needs : [],
         crowd: !!raw.crowd,
         provides: new Set(["floor", ...(Array.isArray(raw.provides) ? raw.provides : [])]),
@@ -895,10 +903,14 @@ function installPresetPicker() {
           entries = entries.filter((entry) => poseLocationCompatible(entry, opts.locationEntry));
         }
       }
-      if (field === "camera" && opts.pov !== undefined) {
-        const matching = entries.filter((entry) =>
-          entryMeta("camera", entry).pov === !!opts.pov);
-        if (matching.length) entries = matching;
+      if (field === "camera") {
+        if (opts.pov !== undefined) {
+          entries = entries.filter((entry) =>
+            entryMeta("camera", entry).pov === !!opts.pov);
+        }
+        if (opts.handsOccupied) {
+          entries = entries.filter((entry) => !entryMeta("camera", entry).selfie);
+        }
       }
       let rows = entries.map((entry) => {
         const meta = entryMeta(field, entry);
@@ -1042,6 +1054,7 @@ function installPresetPicker() {
       const scene = pickWeighted(combos);
       const camera = roll("camera", scene.sceneTags, scene.vetoTags, excludeByField.camera || new Set(), {
         pov: scene.pair.poseMeta.pov,
+        handsOccupied: scene.pair.poseMeta.handsOccupied,
       });
       if (camera) {
         for (const tag of tagsOf("camera", camera.name)) scene.sceneTags.add(tag);
