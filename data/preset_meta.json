@@ -7203,11 +7203,11 @@
       "needs": []
     },
     "Стоя у стены, он сзади, POV": {
-      "level": "sex",
+      "level": "explicit",
       "partner": true,
       "solo": false,
       "pov": true,
-      "explicit_act": false,
+      "explicit_act": true,
       "hands_occupied": true,
       "needs_full_body": true,
       "needs": []
