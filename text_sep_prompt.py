@@ -694,7 +694,7 @@ def _classify_content(dress_text, pose_text):
                             "slipping", "half out", "one nipple", "single nipple")):
             return "Edge", "Free"
         return "Nude", "Free"
-    if _contains(both, ("bra", "panties", "thong", "lingerie", "bodysuit", "bikini",
+    if _contains(both, ("bra", "panties", "thong", "lingerie", "bodysuit",
                         "garter", "stockings", "underwear", "brassiere", "pantyhose",
                         "teddy", "basque", "crotchless", "lingerie set")):
         return "Lingerie", "Free"

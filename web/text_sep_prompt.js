@@ -10,16 +10,6 @@ const EXPLICIT_CONTENT_POSE_RE = /genitals|penetrat|intercourse|oral sex|blowjob
 const SEX_UNDRESSED_DRESS_RE = /\b(?:fully nude|completely nude|fully naked|completely naked|nude|naked|unclothed|undressed|stripped naked|wearing nothing|nothing on|no clothes|clothes removed|clothes off)\b/i;
 const SEX_CLOTHING_DRESS_RE = /\b(?:apron|dress|skirt|shirt|blouse|top|pants|trousers|shorts|jeans|jacket|coat|hoodie|sweater|cardigan|robe|kimono|uniform|lingerie|underwear|bra|panties|thong|bikini|swimsuit|stockings|hosiery|garter|socks|shoes|boots|heels|bodysuit|leotard|corset|gloves)\b/i;
 const SEX_NO_CLOTHING_DRESS_RE = /\b(?:no|without)\s+(?:clothes|clothing|garments?|lingerie|underwear|shoes|hosiery|stockings|apron|dress|skirt|shirt|blouse|top|pants|trousers|shorts|jeans|jacket|coat|hoodie|sweater|cardigan|robe|kimono|uniform|bra|panties|thong|bikini|swimsuit|socks|boots|heels)(?:\s+(?:and|or)\s+(?:clothes|clothing|garments?|lingerie|underwear|shoes|hosiery|stockings|apron|dress|skirt|shirt|blouse|top|pants|trousers|shorts|jeans|jacket|coat|hoodie|sweater|cardigan|robe|kimono|uniform|bra|panties|thong|bikini|swimsuit|socks|boots|heels))*\b/i;
-const SURFACE_RULES = [
-  [/\b(shower|shower doorway|in the shower)\b/i, /\b(shower|bathroom|bath|washroom)\b/i],
-  [/\b(bathtub|bath\s*tub|straddling the edge of the bath)\b/i, /\b(bathtub|bath|bathroom|washroom)\b/i],
-  [/\b(bed|mattress|pillow|sheets|on the bed|across the bed)\b/i, /\b(bed|bedroom|motel room|hotel room|suite|mattress)\b/i],
-  [/\b(kitchen counter|kitchen table|kitchen island|cooking counter|kitchen worktop)\b/i, /\b(kitchen|cafe kitchen|restaurant kitchen)\b/i],
-  [/\b(bar counter|bar top|bartop)\b/i, /\b(bar|cafe|coffee shop|restaurant|lounge)\b/i],
-  [/\b(workbench|workshop table)\b/i, /\b(workshop|garage|studio)\b/i],
-  [/\b(windowsill|window sill)\b/i, /\b(window|windowsill|bedroom|living room|apartment)\b/i],
-  [/\b(washing machine|washer)\b/i, /\b(laundry|laundromat|utility room|bathroom|apartment)\b/i],
-];
 const CONTENT_MIX = [
   ["dressed", "Одетая"],
   ["lingerie", "Бельё"],
@@ -30,9 +20,8 @@ const CONTENT_MIX = [
 const DEFAULT_CONTENT_MIX = { dressed: 20, lingerie: 20, nude: 20, explicit: 20, sex: 20 };
 const CONTENT_LEVEL = { dressed: 0, lingerie: 1, nude: 2, explicit: 3, sex: 4 };
 const CONTENT_PATTERNS = {
-  sex: /penetrat\w*|insert(?:ion|ing)|blowjob|oral sex|sperm|\bcum\b|intercourse|fucking|deep throat|orgasm together|cowgirl|doggy|missionary|thrust\w*|on a man|riding (?:a man|him|partner)|rides? (?:a man|him|partner)|sex with (?:a man|him|partner)|his (?:penis|cock)|penis inside|taking (?:his|a) (?:cock|penis)|face[- ](?:fucking|sitting)/i,
+  sex: /penetrat\w*|insert(?:ion|ing)|blowjob|oral sex|sperm|\bcum\b|intercourse|fucking|deep throat|orgasm together|cowgirl|doggy|missionary|thrust\w*|on a man|riding (?:a man|him|partner)|rides? (?:a man|him|partner)|sex with (?:a man|him|partner)|his (?:penis|cock)|penis inside|taking (?:his|a) (?:cock|penis)|face[- ](?:fucking|sitting)|partner['’]s legs/i,
   explicit: /genitals|fingers inside|\bclit\b|vibrator|sex toy|dildo|masturbat|touching herself|pleasuring herself|\bpussy\b|legs parted|spread wide|genitals exposed|spreading herself|toy along|toy inside|fingering|wand vibrator|bullet vibrator/i,
-  nude: /nipple|topless|bare chest|\bnude\b|\bnaked\b|no underwear|nothing underneath|bare skin|shirt off|nothing but|no clothes|nothing else|bare bottom|without underwear|naked body/i,
   edge: /through the lace|sheer|see-through|peek|slipping|half out|one nipple|single nipple/i,
   lingerie: /\b(bra|panties|thong|lingerie|bodysuit|bikini|garter|stockings|underwear|brassiere|pantyhose|teddy|basque|crotchless|lingerie set)\b/i,
 };
@@ -780,7 +769,7 @@ function installPresetPicker() {
   // Emotions whose wording reshapes the face (cry / anger / disgust / cartoon
   // shock ...). Randomize must not hand them to a neutral scene: the model then
   // distorts the face instead of changing only the expression.
-  const MORPHING_EMOTION = /\b(cry|crying|tears?|sad|sob|angry|anger|glare|snarl|disgust|gag|grimace|fear|fright|scared|scow\w*|contempt|distaste|frown|wince|pursed|puffed|duck-face|cartoon|shock|trembl|scream)/i;
+  const MORPHING_EMOTION = /\b(cry|crying|tears?|sad|sob|angry|anger|glare|glower\w*|scowl\w*|sneer\w*|seeth\w*|side[- ]?eye|snarl|disgust|gag|grimace|fear|fright|scared|scow\w*|contempt|distaste|frown|wince|pursed|puffed|duck-face|fish[- ]?face|pucker\w*|pout\w*|cross[- ]?eyed|eye[- ]?roll\w*|rolled (?:her )?eyes|silly face|goofy face|grief|griev\w*|distress\w*|horror|terrified|panic\w*|hysteric\w*|furious|enraged|growl\w*|cartoon|shock|trembl|scream)/i;
   const groupConflicts = (aTags, bTags) => {
     let count = 0;
     for (const members of Object.values(TAG_GROUPS)) {
@@ -801,277 +790,332 @@ function installPresetPicker() {
   const randomizeScene = () => {
     if (!fields) return;
     const batchMode = !!widgetByName(this, "batch_mode")?.value;
+    const partnerEnabled = !!partnerWidget?.value;
     updateContentMixVisibility();
     const chosenIn = (field) => {
       const chosen = state[field] && typeof state[field] === "object" ? state[field] : {};
       return (fields[field] || []).filter((entry) => chosen[entry.name]);
     };
     const tagsOf = (field, name) => tagData?.[field]?.[name] || [];
-    // character-bound presets: a field owned by this character reduces the pool
-    // to her own items; characters with no ownership entries use the full pool.
-    // ignoreOwner bypasses the binding (used for the 10% wildcard locations).
+    const CROWD_RE = /\b(?:crowd|cosplayers?|guests?|patrons?|audience|spectators?|bystanders?|passers-?by|attendees?|partygoers?)\b/i;
+    const POV_POSE_RE = /\bpov\b|first[- ]person|point of view|view from (?:his|the|above|behind)|from his (?:eyes|waist|hands|shoulders)/i;
+    const POSE_NEED_RULES = [
+      [/\b(?:bed|mattress|sheets?|pillow|blanket|duvet)\b/i, "bed"],
+      [/\b(?:bathtub|bath|shower|sauna)\b/i, "bath"],
+      [/\b(?:couch|sofa|armchair|chair|stool|bench|seat)\b/i, "seat"],
+      [/\b(?:table|counter|worktop|desk|workbench)\b/i, "table"],
+      [/\b(?:windowsill|window sill)\b/i, "window"],
+      [/\b(?:wall|doorframe|doorway)\b/i, "wall"],
+      [/\bmirror\b/i, "mirror"],
+      [/\b(?:floor|rug|carpet|mat)\b/i, "floor"],
+    ];
+    const LOCATION_PROVIDES_RULES = [
+      [/\b(?:bed|bedroom|mattress|hotel room|suite|sheets?|pillow|blanket|couch|sofa)\b/i, "bed"],
+      [/\b(?:bath|bathtub|shower|sauna|spa|pool|water|beach|sea|lake|ocean)\b/i, "bath"],
+      [/\b(?:couch|sofa|chair|armchair|bench|stool|seat|booth|train|bus|car|taxi|theatre|cinema)\b/i, "seat"],
+      [/\b(?:table|counter|worktop|kitchen|bar|cafe|restaurant|office|desk|workbench)\b/i, "table"],
+      [/\b(?:window|windowsill)\b/i, "window"],
+      [/\b(?:wall|corridor|hallway|alley|street|room|studio|loft|lobby)\b/i, "wall"],
+      [/\b(?:mirror|bathroom|dressing room)\b/i, "mirror"],
+      [/\b(?:floor|rug|carpet)\b/i, "floor"],
+    ];
+    let character = null;
     let tierCharacter = null;
-    const partnerEnabled = batchMode && !!partnerWidget?.value;
-    const needsPartner = (entry) => (tagsOf("pose", entry.name).includes("partner")
-      || PARTNER_POSE_RE.test(entry.text || ""));
-    const ownedBy = (field) => {
-      // Emotions follow the pose and the situation, not the character, so they
-      // are never restricted to a heroine's owned list.
-      if (field === "emotion") return null;
+    const metaCache = new Map();
+
+    const computeMeta = (field, entry) => {
+      const tags = tagsOf(field, entry.name);
+      const text = entry.text || "";
+      const name = entry.name || "";
+      const combined = `${name} ${text}`;
+      const meta = { tags };
+      if (field === "dress") {
+        meta.level = contentType(text);
+        const withoutItems = combined.replace(SEX_NO_CLOTHING_DRESS_RE, "");
+        meta.undressed = SEX_UNDRESSED_DRESS_RE.test(combined)
+          && !SEX_CLOTHING_DRESS_RE.test(withoutItems);
+      } else if (field === "pose") {
+        meta.level = contentType(text);
+        meta.partner = tags.includes("partner") || PARTNER_POSE_RE.test(combined);
+        meta.solo = tags.includes("alone") || SOLO_ONLY_POSE_RE.test(combined);
+        meta.pov = tags.includes("pov") || POV_POSE_RE.test(combined);
+        meta.explicitAct = EXPLICIT_CONTENT_POSE_RE.test(combined)
+          || CONTENT_PATTERNS.explicit.test(text.toLowerCase());
+        meta.needs = POSE_NEED_RULES.filter(([pattern]) => pattern.test(text))
+          .map(([, need]) => need);
+      } else if (field === "location") {
+        meta.crowd = tags.includes("crowd") || CROWD_RE.test(text);
+        const provides = new Set(["floor"]);
+        for (const [pattern, key] of LOCATION_PROVIDES_RULES) {
+          if (pattern.test(text)) provides.add(key);
+        }
+        if (tags.includes("water")) provides.add("bath");
+        if (tags.includes("urban")) provides.add("wall");
+        if (tags.includes("nature") || tags.includes("outdoor")) provides.add("floor");
+        if (tags.includes("indoor")) provides.add("wall");
+        meta.provides = provides;
+      } else if (field === "camera") {
+        meta.pov = tags.includes("pov") || /\bpov\b|first[- ]person|point of view/i.test(combined);
+        meta.framing = tags.includes("closeup") ? "closeup"
+          : tags.includes("full-body") ? "full-body"
+          : /\b(?:close[- ]?up|portrait|headshot)\b/i.test(text) ? "closeup"
+          : /\b(?:wide|full[- ]?body|full body|establishing|panoramic)\b/i.test(text) ? "full-body"
+          : "medium";
+      }
+      return meta;
+    };
+    const entryMeta = (field, entry) => {
+      const tags = tagsOf(field, entry.name);
+      const signature = `${entry.text || ""}\u0000${tags.join(",")}`;
+      const key = `${field}\u0000${entry.name}`;
+      const cached = metaCache.get(key);
+      if (cached && cached.signature === signature) return cached;
+      const meta = computeMeta(field, entry);
+      meta.signature = signature;
+      metaCache.set(key, meta);
+      return meta;
+    };
+    const ownedBy = (field, ignoreOwner) => {
+      if (ignoreOwner || !character || field === "emotion") return null;
       const owned = outfitOwners[field]?.[character.name];
       return owned && owned.length ? new Set(owned) : null;
     };
-    const pool = (field, sceneTags, vetoTags, exclude, ignoreOwner = false, locationText = null, allCandidates = false) => {
-      const owned = ignoreOwner ? null : ownedBy(field);
+    const tierOverflow = (field, entry) => {
+      if (!tierCharacter || (field !== "location" && field !== "dress")) return 0;
+      const characterTier = tierOf("character", tierCharacter.name);
+      if (!characterTier) return 0;
+      const presetTier = tierOf(field, entry.name);
+      return presetTier > characterTier ? presetTier - characterTier : 0;
+    };
+    const poseLocationCompatible = (poseEntry, locationEntry) => {
+      if (!locationEntry) return true;
+      const poseMeta = entryMeta("pose", poseEntry);
+      const locMeta = entryMeta("location", locationEntry);
+      if (poseMeta.needs.some((need) => !locMeta.provides.has(need))) return false;
+      const poseTags = poseMeta.tags;
+      const locTags = locMeta.tags;
+      const indoor = locTags.includes("indoor");
+      const outdoor = locTags.includes("outdoor");
+      if (indoor && !outdoor && poseTags.includes("outdoor")) return false;
+      if (outdoor && !indoor && poseTags.includes("indoor")) return false;
+      return true;
+    };
+    const getRows = (field, sceneTags, vetoTags, exclude = new Set(), opts = {}) => {
       let entries = (fields[field] || []).filter((entry) => !exclude.has(entry.name));
-      // An active tag filter in the preset picker is an explicit choice: honour
-      // it first, then prefer the owned pool only when it has matching items.
       const activeTags = tagFilter[field];
       if (activeTags?.size) {
         entries = entries.filter((entry) =>
           tagsOf(field, entry.name).some((tag) => activeTags.has(tag)));
-        if (owned) {
-          const ownedEntries = entries.filter((entry) => owned.has(entry.name));
-          if (ownedEntries.length) entries = ownedEntries;
-        }
-      } else if (owned) {
-        entries = entries.filter((entry) => owned.has(entry.name));
+      }
+      const owned = ownedBy(field, !!opts.ignoreOwner);
+      if (owned) {
+        const ownedEntries = entries.filter((entry) => owned.has(entry.name));
+        if (ownedEntries.length) entries = ownedEntries;
+        else if (!activeTags?.size) entries = [];
+      }
+      if (field === "dress" && opts.ignoreOwner) {
+        const ownedElsewhere = new Set(
+          Object.entries(outfitOwners.dress || {})
+            .filter(([owner]) => owner !== character.name)
+            .flatMap(([, names]) => Array.isArray(names) ? names : []),
+        );
+        const remaining = entries.filter((entry) => !ownedElsewhere.has(entry.name));
+        if (remaining.length > 1) entries = remaining;
       }
       if (field === "emotion") {
-        // Passionate faces belong only to sexual scenes; neutral scenes must
-        // not receive face-morphing expressions (crying, rage, cartoon shock),
-        // and negative faces (anger, crying, grief, fear, disgust) never fit a
-        // sexual or erotic scene.
         const sexual = sceneTags.has("passionate");
         entries = entries.filter((entry) => {
-          const emotionTags = tagsOf("emotion", entry.name);
-          if (emotionTags.includes("negative")) return !sexual;
-          if (sexual) return true;
-          return !MORPHING_EMOTION.test(entry.text) && !emotionTags.includes("passionate");
+          const emotionTags = entryMeta("emotion", entry).tags;
+          const morphing = MORPHING_EMOTION.test(entry.text || "");
+          if (sexual) return !emotionTags.includes("negative") && !morphing;
+          return !morphing && !emotionTags.includes("passionate");
         });
       }
-      // The new partner selector applies only to batch Randomize. Outside batch
-      // mode retain the prior unrestricted pose pool for backward compatibility.
-      if (field === "pose" && batchMode && !partnerEnabled) {
-        // Partner mode is permissive, not mandatory: preserve solo poses too.
-        // The content-level selector applies the stricter Sex/Explicit rules.
-        entries = entries.filter((entry) => !needsPartner(entry));
+      if (field === "pose") {
+        if (!partnerEnabled) {
+          entries = entries.filter((entry) => !entryMeta("pose", entry).partner);
+        }
+        if (opts.locationEntry) {
+          entries = entries.filter((entry) => poseLocationCompatible(entry, opts.locationEntry));
+        }
       }
-      if (field === "camera") {
-        // POV cameras pair only with POV poses, and POV poses get a POV camera.
-        const isPov = (entry) => tagsOf("camera", entry.name).includes("pov");
-        const matching = entries.filter((entry) => isPov(entry) === sceneTags.has("pov"));
+      if (field === "camera" && opts.pov !== undefined) {
+        const matching = entries.filter((entry) =>
+          entryMeta("camera", entry).pov === !!opts.pov);
         if (matching.length) entries = matching;
       }
-
-      const locationTextActual = field === "pose"
-        ? (locationText
-          || ((state.location && typeof state.location === "object")
-            ? (fields.location || []).find((e) => state.location[e.name])?.text || ""
-            : ""))
-        : "";
-      if (field === "pose" && locationTextActual) {
-        const locationEntry = (fields.location || []).find((entry) => entry.text === locationTextActual);
-        const locationTags = locationEntry ? tagsOf("location", locationEntry.name) : [];
-        const surfaceCompatible = (poseText) => SURFACE_RULES
-          .filter(([poseRe]) => poseRe.test(poseText || ""))
-          .every(([, locationRe]) => locationRe.test(locationTextActual));
-        const settingCompatible = (entry) => {
-          const poseTags = tagsOf("pose", entry.name);
-          const indoor = locationTags.includes("indoor");
-          const outdoor = locationTags.includes("outdoor");
-          return !(indoor && !outdoor && poseTags.includes("outdoor"))
-            && !(outdoor && !indoor && poseTags.includes("indoor"));
-        };
-        entries = entries.filter((entry) => surfaceCompatible(entry.text) && settingCompatible(entry));
-      }
-      const characterTier = tierCharacter ? tierOf("character", tierCharacter.name) : 0;
-      const tierOverflowOf = (entry) => {
-        if ((field !== "location" && field !== "dress") || !characterTier) return 0;
-        const presetTier = tierOf(field, entry.name);
-        return presetTier > characterTier ? presetTier - characterTier : 0;
-      };
-      const tagged = entries.filter((entry) => tagsOf(field, entry.name).length);
-      const candidates = tagged.length ? tagged : entries;
-      // Ranked choice instead of hard filters + blind fallback: a single
-      // violating dimension (wrong indoor/outdoor, wrong mood) is penalised but
-      // cannot empty the pool and force a bad pick. A location or dress richer
-      // than the character's tier gets a soft penalty too.
-      const ranked = candidates.map((entry) => {
-        const tags = tagsOf(field, entry.name);
+      let rows = entries.map((entry) => {
+        const meta = entryMeta(field, entry);
+        const tags = meta.tags;
         const conflicts = groupConflicts(vetoTags, tags);
         const overlap = tags.filter((tag) => sceneTags.has(tag)).length;
-        const tier = tierOverflowOf(entry);
-        return { entry, conflicts, overlap, tier };
-      });
-      const score = (row) => row.overlap - 3 * row.conflicts - 3 * row.tier;
-      if (allCandidates) {
-        const rankedEntries = ranked.sort((a, b) => score(b) - score(a)).map((row) => row.entry);
-        const rankedNames = new Set(rankedEntries.map((entry) => entry.name));
-        return [...rankedEntries, ...entries.filter((entry) => !rankedNames.has(entry.name))];
-      }
-      // Keep every entry of the best score tier, and the next tier when the
-      // best one is a single entry: a one-item choice repeats the same preset
-      // on every batch.
-      const ordered = ranked.slice().sort((a, b) => score(b) - score(a));
-      const kept = [];
-      let previous = null;
-      for (const row of ordered) {
-        const value = score(row);
-        if (kept.length >= 2 && value < previous) break;
-        kept.push(row.entry);
-        previous = value;
-      }
-      return kept.length ? kept : candidates;
-    };
-    const roll = (field, sceneTags, vetoTags, exclude, ignoreOwner = false, locationText = null) => {
-      const candidates = pool(field, sceneTags, vetoTags, exclude, ignoreOwner, locationText);
-      return candidates.length ? candidates[Math.floor(Math.random() * candidates.length)] : null;
-    };
-    const pickContentPair = (target, lineTags, lineVeto, locationText) => {
-      // Batch pairing must keep the tag consistency that single Roll uses:
-      // conflicting presets are penalised and omitted from the choice pool.
-      const keepTagConsistent = (field, list) => {
-        if (!list.length) return list;
-        const ranked = list.map((entry) => {
-          const tags = tagsOf(field, entry.name);
-          const conflicts = groupConflicts(lineVeto, tags);
-          const overlap = tags.filter((tag) => lineTags.has(tag)).length;
-          return { entry, score: overlap - 3 * conflicts };
-        }).sort((a, b) => b.score - a.score);
-        const kept = [];
-        let previous = null;
-        for (const row of ranked) {
-          if (kept.length >= 2 && row.score < previous) break;
-          kept.push(row.entry);
-          previous = row.score;
-        }
-        return kept.length ? kept : list;
-      };
-      const findPair = (ignoreOwner) => {
-        const allowedDresses = (entries) => {
-          if (!ignoreOwner) return entries;
-          const ownedElsewhere = new Set(
-            Object.entries(outfitOwners.dress || {})
-              .filter(([owner]) => owner !== character.name)
-              .flatMap(([, names]) => Array.isArray(names) ? names : []),
-          );
-          const remaining = entries.filter((entry) => !ownedElsewhere.has(entry.name));
-          // An exclusion that leaves no real choice repeats one outfit or
-          // aborts the batch; expanding the pool is the point of this fallback.
-          return remaining.length > 1 ? remaining : entries;
+        const tier = tierOverflow(field, entry);
+        return {
+          entry, meta, tags, conflicts, overlap, tier,
+          score: overlap - 3 * conflicts - 3 * tier,
         };
-        const dresses = allowedDresses(pool("dress", lineTags, lineVeto, new Set(), ignoreOwner, locationText, true));
-        // Poses are actions, not character-bound outfits: excluding poses owned
-        // by other characters collapses a narrow filter (e.g. POV) to the few
-        // unowned poses, so every batch gets the same one.
-        const poses = pool("pose", lineTags, lineVeto, new Set(), ignoreOwner, locationText, true);
-        if (!dresses.length || !poses.length) return null;
-        const targetRank = CONTENT_LEVEL[target];
-        let suitableDresses = dresses.filter((entry) => CONTENT_LEVEL[contentType(entry.text)] <= targetRank);
-        // An erotic act must not be paired with a fully dressed outfit: the body
-        // has to stay exposed enough for the act to be visible.
-        if (targetRank >= CONTENT_LEVEL.explicit) {
-          suitableDresses = suitableDresses.filter((entry) => CONTENT_LEVEL[contentType(entry.text)] >= CONTENT_LEVEL.lingerie);
-        }
-        if (target === "sex") {
-          // Sex rows require an explicitly nude/unclothed dress preset. A sexual
-          // pose must never promote an ordinary outfit into a Sex-level pair.
-          suitableDresses = suitableDresses.filter((entry) => {
-            const outfit = `${entry.name || ""} ${entry.text || ""}`;
-            const withoutItemsRemoved = outfit.replace(SEX_NO_CLOTHING_DRESS_RE, "");
-            return SEX_UNDRESSED_DRESS_RE.test(outfit) && !SEX_CLOTHING_DRESS_RE.test(withoutItemsRemoved);
-          });
-        }
-        const preferTier = (list) => {
-          const characterTier = tierCharacter ? tierOf("character", tierCharacter.name) : 0;
-          if (!characterTier) return list;
-          const compatible = list.filter((entry) => {
-            const tier = tierOf("dress", entry.name);
-            return !tier || tier <= characterTier;
-          });
-          return compatible.length ? compatible : list;
-        };
-        suitableDresses = preferTier(suitableDresses);
-        const exactDresses = suitableDresses.filter((entry) => contentType(entry.text) === target);
-        if (target === "sex" && !partnerEnabled) return null;
-        const suitablePoses = poses.filter((entry) => {
-          const level = contentType(entry.text);
-          const partnerPose = needsPartner(entry);
-          const soloPose = SOLO_ONLY_POSE_RE.test(entry.text || "")
-            || SOLO_ONLY_POSE_RE.test(entry.name || "");
-          const explicitPose = EXPLICIT_CONTENT_POSE_RE.test(`${entry.name || ""} ${entry.text || ""}`);
-          // For Nude, nudity is supplied by the already-validated nude DRESS;
-          // requiring a second nude marker in the pose wrongly leaves only a
-          // couple of specially worded poses and causes avoidable empty pools.
-          // A neutral/lingerie-or-lower pose can pair with nude clothing, while
-          // explicit/sex poses cannot be downgraded into Nude.
-          if (target === "nude" && level !== target) {
-            if (CONTENT_LEVEL[level] > targetRank) return false;
-            return !partnerPose || (partnerEnabled && !soloPose);
-          }
-          if (level !== target) return false;
-          // TЗ: Explicit is solo; Sex requires one clearly specified partner.
-          if (target === "sex") return partnerEnabled && partnerPose && !soloPose;
-          if (target === "explicit") return !partnerPose && explicitPose;
-          // For lower levels the toggle only permits partner poses; it does not
-          // force a partner into every row in the batch.
-          return !partnerPose || (partnerEnabled && !soloPose);
+      }).sort((a, b) => b.score - a.score);
+      if (!opts.includeUntagged) {
+        const tagged = rows.filter((row) => row.tags.length);
+        if (tagged.length) rows = tagged;
+      }
+      return rows;
+    };
+    const pickWeighted = (items) => {
+      if (!items.length) return null;
+      const best = Math.max(...items.map((item) => item.score));
+      const eligible = items.filter((item) => item.score >= best - 3);
+      const min = Math.min(...eligible.map((item) => item.score));
+      const weights = eligible.map((item) => Math.max(1, item.score - min + 1));
+      const total = weights.reduce((sum, value) => sum + value, 0);
+      let rollValue = Math.random() * total;
+      for (let i = 0; i < eligible.length; i += 1) {
+        rollValue -= weights[i];
+        if (rollValue <= 0) return eligible[i];
+      }
+      return eligible[eligible.length - 1];
+    };
+    const roll = (field, sceneTags, vetoTags, exclude = new Set(), opts = {}) => {
+      const row = pickWeighted(getRows(field, sceneTags, vetoTags, exclude, opts));
+      return row ? row.entry : null;
+    };
+    const pickContentPair = (target, sceneTags, vetoTags, locationEntry,
+                             excludeDress = new Set(), excludePose = new Set(), ignoreOwner = false) => {
+      const targetRank = CONTENT_LEVEL[target];
+      if (targetRank === undefined) return null;
+      if (target === "sex" && !partnerEnabled) return null;
+      const dressRows = getRows("dress", sceneTags, vetoTags, excludeDress, { locationEntry, ignoreOwner })
+        .filter((row) => {
+          const level = CONTENT_LEVEL[row.meta.level];
+          if (level === undefined || level > targetRank) return false;
+          if (targetRank >= CONTENT_LEVEL.explicit && level < CONTENT_LEVEL.lingerie) return false;
+          if (target === "sex" && !row.meta.undressed) return false;
+          return true;
         });
-        const exactPoses = suitablePoses.filter((entry) => contentType(entry.text) === target);
-        if (!suitableDresses.length || !suitablePoses.length
-            || (!exactDresses.length && !exactPoses.length)) return null;
-        const rankedDresses = keepTagConsistent("dress", suitableDresses);
-        const rankedExactDresses = keepTagConsistent("dress", exactDresses);
-        const rankedPoses = keepTagConsistent("pose", suitablePoses);
-        const rankedExactPoses = keepTagConsistent("pose", exactPoses);
-        // Construct a pair guaranteed to land at the requested level: either
-        // the clothing or the pose supplies that level, while the other is no higher.
-        for (let attempt = 0; attempt < 48; attempt++) {
-          const dress = (rankedExactDresses.length && Math.random() < 0.5)
-            ? rankedExactDresses[Math.floor(Math.random() * rankedExactDresses.length)]
-            : rankedDresses[Math.floor(Math.random() * rankedDresses.length)];
-          const posePool = CONTENT_LEVEL[contentType(dress.text)] === targetRank
-            ? rankedPoses : rankedExactPoses;
-          if (!posePool.length) continue;
-          const pose = posePool[Math.floor(Math.random() * posePool.length)];
-          if (combinedContentType(dress.text, pose.text) === target) return { dress, pose };
-        }
-        // Deterministic bounded fallback, still returning only an exact level match.
-        for (const dress of [...rankedExactDresses.slice(0, 80), ...rankedDresses.slice(0, 80)]) {
-          for (const pose of [...rankedExactPoses.slice(0, 80), ...rankedPoses.slice(0, 80)]) {
-            if (combinedContentType(dress.text, pose.text) === target) return { dress, pose };
+      const poseRows = getRows("pose", sceneTags, vetoTags, excludePose, { locationEntry, ignoreOwner })
+        .filter((row) => {
+          const meta = row.meta;
+          const level = CONTENT_LEVEL[meta.level];
+          if (level === undefined) return false;
+          if (target === "sex") {
+            return partnerEnabled && meta.partner && !meta.solo && level === CONTENT_LEVEL.sex;
           }
+          if (target === "explicit") {
+            return level === CONTENT_LEVEL.explicit && !meta.partner && meta.explicitAct;
+          }
+          if (target === "nude") {
+            if (level > targetRank) return false;
+            return !meta.partner || (partnerEnabled && !meta.solo);
+          }
+          if (level !== targetRank) return false;
+          return !meta.partner || (partnerEnabled && !meta.solo);
+        });
+      if (!dressRows.length || !poseRows.length) return null;
+      const topDresses = dressRows.slice(0, 16);
+      const topPoses = poseRows.slice(0, 16);
+      const pairs = [];
+      for (const dressRow of topDresses) {
+        const dressRank = CONTENT_LEVEL[dressRow.meta.level];
+        for (const poseRow of topPoses) {
+          const poseRank = CONTENT_LEVEL[poseRow.meta.level];
+          if (Math.max(dressRank, poseRank) !== targetRank) continue;
+          const crossConflicts = groupConflicts(new Set(dressRow.tags), poseRow.tags);
+          const score = dressRow.score + poseRow.score - 3 * crossConflicts;
+          pairs.push({
+            dress: dressRow.entry,
+            pose: poseRow.entry,
+            dressTags: dressRow.tags,
+            poseTags: poseRow.tags,
+            dressMeta: dressRow.meta,
+            poseMeta: poseRow.meta,
+            score,
+          });
         }
-        return null;
-      };
-      // Prefer this character's curated presets. If that pool cannot provide a
-      // requested tier, expand to the already-tagged library instead of changing
-      // the requested percentage silently.
-      return findPair(false) || findPair(true);
+      }
+      if (!pairs.length) return null;
+      return pickWeighted(pairs);
+    };
+    const buildScene = (target, excludeByField = {}, opts = {}) => {
+      const baseSceneTags = new Set(tagsOf("character", character.name));
+      const baseVetoTags = new Set();
+      const targetRank = CONTENT_LEVEL[target];
+      const crowdExcluded = targetRank >= CONTENT_LEVEL.explicit
+        ? new Set((fields.location || [])
+          .filter((entry) => entryMeta("location", entry).crowd)
+          .map((entry) => entry.name))
+        : new Set();
+      const locationExclude = new Set([...(excludeByField.location || []), ...crowdExcluded]);
+      let locationRows = getRows("location", baseSceneTags, baseVetoTags, locationExclude, {
+        ignoreOwner: opts.ignoreLocationOwner,
+      }).slice(0, 6);
+      if (!locationRows.length) {
+        locationRows = getRows("location", baseSceneTags, baseVetoTags, locationExclude, {
+          ignoreOwner: true,
+        }).slice(0, 6);
+      }
+      const locationChoices = locationRows.length
+        ? locationRows
+        : [{ entry: null, tags: [], meta: { provides: new Set(["floor"]) }, score: 0 }];
+      const combos = [];
+      for (const locationRow of locationChoices) {
+        const locTags = locationRow.tags || [];
+        const lineTags = new Set([...baseSceneTags, ...locTags]);
+        const lineVeto = new Set([...baseVetoTags, ...locTags]);
+        const pair = pickContentPair(
+          target, lineTags, lineVeto, locationRow.entry,
+          excludeByField.dress || new Set(), excludeByField.pose || new Set(), false,
+        ) || pickContentPair(
+          target, lineTags, lineVeto, locationRow.entry,
+          excludeByField.dress || new Set(), excludeByField.pose || new Set(), true,
+        );
+        if (!pair) continue;
+        const finalTags = new Set([...lineTags, ...pair.dressTags, ...pair.poseTags]);
+        const finalVeto = new Set([...lineVeto, ...pair.dressTags, ...pair.poseTags]);
+        if (pair.poseMeta.pov) finalTags.add("pov");
+        else finalTags.delete("pov");
+        combos.push({
+          location: locationRow.entry,
+          pair,
+          sceneTags: finalTags,
+          vetoTags: finalVeto,
+          score: (locationRow.score || 0) + pair.score,
+        });
+        if (combos.length >= 2) break;
+      }
+      if (!combos.length) return null;
+      const scene = pickWeighted(combos);
+      const camera = roll("camera", scene.sceneTags, scene.vetoTags, excludeByField.camera || new Set(), {
+        pov: scene.pair.poseMeta.pov,
+      });
+      if (camera) {
+        for (const tag of tagsOf("camera", camera.name)) scene.sceneTags.add(tag);
+        for (const tag of tagsOf("camera", camera.name)) scene.vetoTags.add(tag);
+      }
+      if (target !== "dressed") scene.sceneTags.add("passionate");
+      const emotion = roll("emotion", scene.sceneTags, scene.vetoTags, excludeByField.emotion || new Set());
+      return { ...scene, camera, emotion };
     };
 
-    const sceneTags = new Set();
-    const vetoTags = new Set();
-    // In batch mode the character is shared by every batch, so keep the chosen one.
     const existingCharacter = chosenIn("character")[0];
-    const character = existingCharacter
-      || (batchMode ? null : roll("character", sceneTags, vetoTags, new Set()));
     if (batchMode && !existingCharacter) {
       alert("TextSepPrompt: select a character first — every batch shares it.");
       return;
+    }
+    if (existingCharacter) {
+      character = existingCharacter;
+    } else {
+      const characterRow = pickWeighted(getRows("character", new Set(), new Set(), new Set()));
+      character = characterRow ? characterRow.entry : null;
     }
     if (!character) {
       alert("TextSepPrompt: no character presets to randomize from.");
       return;
     }
     tierCharacter = character;
-    for (const tag of tagsOf("character", character.name)) sceneTags.add(tag);
 
-    // Full batch fill: write exactly max_batches random lines into each
-    // randomized field. Character, lighting, style and negative keep their
-    // current values; repeats are allowed; 10% of locations ignore the
-    // ownership binding for extra variety.
+    // Full batch fill: write exactly max_batches coherent scenes. Character,
+    // lighting, style and negative keep their current values; repeats are
+    // allowed; 10% of locations ignore the ownership binding for variety.
     if (batchMode) {
       const count = Math.max(1, Math.min(9999, Number(widgetByName(this, "max_batches")?.value) || 1));
       const mix = readMix();
@@ -1087,59 +1131,20 @@ function installPresetPicker() {
       const lines = Object.fromEntries(fieldsRoll.map((f) => [f, []]));
       const levelsWidget = widgetByName(this, "random_content_levels");
       const pickedLevels = [];
-      for (let i = 0; i < count; i++) {
-        const lineTags = new Set(tagsOf("character", character.name));
-        const lineVeto = new Set();
-        // Partner toggle off: sex rows downgrade to solo explicit content
-        // instead of failing the whole batch (option A).
+      for (let i = 0; i < count; i += 1) {
         const target = plan[i] === "sex" && !partnerEnabled ? "explicit" : plan[i];
-        // Sexual scenes must not be placed in a location whose preset brings
-        // a crowd: the prompt rules cannot delete bystanders the location
-        // keeps describing, so skip those presets for Explicit/Sex rows.
-        const crowdLocations = CONTENT_LEVEL[target] >= CONTENT_LEVEL.explicit
-          ? new Set((fields.location || []).filter((entry) =>
-            tagsOf("location", entry.name).includes("crowd")
-            || /\b(?:crowd|cosplayers?|guests?|patrons?|audience|spectators?|bystanders?|passers-?by|attendees?|partygoers?)\b/i.test(entry.text || ""))
-            .map((entry) => entry.name))
-          : new Set();
-        let lineLocation = null;
-        const locationEntry = roll("location", lineTags, lineVeto, crowdLocations, Math.random() < 0.1);
-        if (locationEntry) {
-          lineLocation = locationEntry.text;
-          lines.location.push(locationEntry.text);
-          for (const tag of tagsOf("location", locationEntry.name)) {
-            lineTags.add(tag);
-            lineVeto.add(tag);
-          }
-        } else {
-          lines.location.push("");
-        }
-        const pair = pickContentPair(target, lineTags, lineVeto, lineLocation);
-        if (!pair) {
+        const scene = buildScene(target, {}, { ignoreLocationOwner: Math.random() < 0.1 });
+        if (!scene) {
           mixPanel.classList.add("visible");
-          alert(`TextSepPrompt: no compatible dress/pose pair found for «${target}». Batch values were not changed; add tagged presets or adjust the mix.`);
+          alert(`TextSepPrompt: no logically compatible scene found for «${target}». Batch values were not changed; add tagged presets or adjust the mix.`);
           return;
         }
-        lines.dress.push(pair.dress.text);
-        lines.pose.push(pair.pose.text);
+        lines.location.push(scene.location ? scene.location.text : "");
+        lines.dress.push(scene.pair.dress.text);
+        lines.pose.push(scene.pair.pose.text);
+        lines.camera.push(scene.camera ? scene.camera.text : "");
+        lines.emotion.push(scene.emotion ? scene.emotion.text : "");
         pickedLevels.push(target);
-        for (const tag of [...tagsOf("dress", pair.dress.name), ...tagsOf("pose", pair.pose.name)]) {
-          lineTags.add(tag);
-          lineVeto.add(tag);
-        }
-        // Camera follows the pose, so a POV pose gets a POV camera.
-        const cameraEntry = roll("camera", lineTags, lineVeto, new Set());
-        lines.camera.push(cameraEntry ? cameraEntry.text : "");
-        for (const tag of tagsOf("camera", cameraEntry?.name)) {
-          lineTags.add(tag);
-          lineVeto.add(tag);
-        }
-        // Erotic rows count as a sexual context even when the pose itself is
-        // not tagged passionate, so negative faces are filtered out.
-        if (target !== "dressed") lineTags.add("passionate");
-        // Rolled last so the expression follows the pose and the setting.
-        const emotion = roll("emotion", lineTags, lineVeto, new Set());
-        lines.emotion.push(emotion ? emotion.text : "");
       }
       this._tspRandomizing = true;
       try {
@@ -1163,34 +1168,59 @@ function installPresetPicker() {
       return;
     }
 
-    // Every press re-rolls the scene, never re-picking what is already selected.
+    // Single-scene Randomize: avoid repeating the currently selected presets,
+    // choose a content level according to the same mix weights and build one
+    // coherent location + outfit + pose + camera + emotion scene.
     const exclude = Object.fromEntries(["location", "dress", "pose", "emotion", "camera"]
-      .map((f) => [f, new Set(chosenIn(f).map((e) => e.name))]));
-    const chain = character === existingCharacter ? [] : [["character", character]];
-    const eroticSoFar = () => chain.some(([field, entry]) => (field === "dress" || field === "pose")
-      && CONTENT_LEVEL[contentType(entry.text)] >= CONTENT_LEVEL.lingerie);
-    for (const field of ["location", "dress", "pose", "camera", "emotion"]) {
-      if (field === "emotion" && eroticSoFar()) sceneTags.add("passionate");
-      const entry = roll(field, sceneTags, vetoTags, exclude[field]);
-      if (!entry) continue;
-      chain.push([field, entry]);
-      for (const tag of tagsOf(field, entry.name)) {
-        sceneTags.add(tag);
-        vetoTags.add(tag);
-      }
+      .map((field) => [field, new Set(chosenIn(field).map((entry) => entry.name))]));
+    const mix = readMix();
+    const targetKeys = ["dressed", "lingerie", "nude", "explicit", "sex"]
+      .filter((key) => key !== "sex" || partnerEnabled);
+    let targets = targetKeys.map((key) => ({
+      key,
+      weight: Math.max(0, Number(mix[key]) || 0),
+    }));
+    if (!targets.some((target) => target.weight > 0)) {
+      targets = targetKeys.map((key) => ({ key, weight: 1 }));
     }
-    if (!chain.length) {
+    let scene = null;
+    while (targets.length && !scene) {
+      const total = targets.reduce((sum, target) => sum + target.weight, 0);
+      let rollValue = Math.random() * total;
+      let index = 0;
+      for (let i = 0; i < targets.length; i += 1) {
+        rollValue -= targets[i].weight;
+        if (rollValue <= 0) { index = i; break; }
+      }
+      const [chosenTarget] = targets.splice(index, 1);
+      scene = buildScene(chosenTarget.key, exclude);
+    }
+    if (!scene) {
       alert("TextSepPrompt: every compatible preset is already used — nothing to add.");
       return;
     }
-    for (const [field, entry] of chain) {
-      if (batchMode && field !== "character") {
-        const chosen = state[field] && typeof state[field] === "object" ? state[field] : {};
-        state[field] = { ...chosen, [entry.name]: true };
-      } else {
-        state[field] = { [entry.name]: true };
-      }
+    let added = false;
+    if (character !== existingCharacter) {
+      state.character = { [character.name]: true };
+      expanded.add("character");
+      added = true;
+    }
+    const picked = {
+      location: scene.location,
+      dress: scene.pair.dress,
+      pose: scene.pair.pose,
+      camera: scene.camera,
+      emotion: scene.emotion,
+    };
+    for (const [field, entry] of Object.entries(picked)) {
+      if (!entry) continue;
+      state[field] = { [entry.name]: true };
       expanded.add(field);
+      added = true;
+    }
+    if (!added) {
+      alert("TextSepPrompt: every compatible preset is already used — nothing to add.");
+      return;
     }
     sync();
     render();
@@ -1652,7 +1682,7 @@ function installPresetPicker() {
     randomize.className = "tsp-preset-clear";
     randomize.type = "button";
     randomize.textContent = "🎲 Randomize";
-    randomize.title = "Pick a random compatible location, dress and pose for the chosen character (uses preset tags). In batch mode each press adds one more batch.";
+    randomize.title = "Build coherent tag-aware scenes (location + dress + pose + camera + emotion). In batch mode fills max_batches rows according to the content mix.";
     randomize.onclick = randomizeScene;
     toolbar.append(clear, badge, evaluate, randomize);
     mixPanel.classList.toggle("visible", !!widgetByName(this, "batch_mode")?.value);

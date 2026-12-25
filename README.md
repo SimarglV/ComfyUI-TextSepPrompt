@@ -68,11 +68,18 @@ intentionally excluded from auto-tagging.
 
 ### Randomize
 
-`Randomize` picks compatible location, dress, pose, camera and emotion presets using
-preset tags and compatibility groups. In batch mode it fills each field with one line per
-batch according to `random_content_mix` and stores the internal plan in
-`random_content_levels`. The plan is cleared when batch fields or batch settings are
-edited manually.
+`Randomize` builds a coherent scene from preset tags and hard semantic constraints, then samples among the best-weighted valid candidates:
+
+- target content level comes from `random_content_mix` in batch mode or a weighted random level in single mode;
+- content-level compatibility is enforced between dress and pose; `sex` requires an undressed dress and a partner pose, `explicit` is solo, lower levels keep partner poses out unless `partner_scene` is enabled;
+- `Explicit`/`Sex` scenes exclude crowded locations;
+- pose surface needs (`bed`, `floor`, `wall`, `mirror`, `shower`, `seat`, `table`...) are matched against the selected location's provided surfaces;
+- POV poses pair with POV cameras, POV/non-POV mismatches are avoided;
+- emotions respect the scene context: morphing/sad/cartoon expressions are excluded from neutral scenes, negative expressions are excluded from sexual scenes, passionate expressions are kept for erotic scenes;
+- tags are used for soft scoring (`overlap - 3 * conflict - tier penalty`) and conflicting presets are pushed out of the choice pool;
+- character-owned presets and status tiers are preferred, with controlled fallback to the full tagged library when a narrow pool has no valid scene.
+
+In batch mode each press fills `max_batches` lines according to `random_content_mix` and stores the internal plan in `random_content_levels`. The plan is cleared when batch fields or batch settings are edited manually.
 
 ## Batch mode
 
