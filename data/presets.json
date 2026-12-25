@@ -1,0 +1,264 @@
+{
+  "location": [
+    {
+      "name": "Солнечный утёс у моря",
+      "text": "a windswept coastal cliff bathed in sunlight, waves crashing far below"
+    },
+    {
+      "name": "Киберпанковый переулок",
+      "text": "a narrow rain-slick cyberpunk alley crowded with neon signage and steam"
+    },
+    {
+      "name": "Уютная бревенчатая хижина",
+      "text": "a warm log cabin interior with a crackling fireplace and fur rugs"
+    },
+    {
+      "name": "Древние каменные руины",
+      "text": "overgrown ancient stone ruins with crumbling arches and moss-covered pillars"
+    },
+    {
+      "name": "Туманный сосновый лес",
+      "text": "a dense pine forest shrouded in drifting morning mist"
+    },
+    {
+      "name": "Коридор космической станции",
+      "text": "a sleek futuristic space station corridor lit by cold blue panel lighting"
+    },
+    {
+      "name": "Двор средневекового замка",
+      "text": "a bustling medieval castle courtyard with banners and torchlight"
+    },
+    {
+      "name": "Коралловый риф под водой",
+      "text": "a vibrant underwater coral reef teeming with tropical fish"
+    }
+  ],
+  "lighting": [
+    {
+      "name": "Золотой час",
+      "text": "warm golden hour sunlight with long soft shadows"
+    },
+    {
+      "name": "Мягкий пасмурный свет",
+      "text": "soft diffused overcast daylight, even and gentle"
+    },
+    {
+      "name": "Кьяроскуро",
+      "text": "dramatic chiaroscuro lighting, deep shadows and a single strong key light"
+    },
+    {
+      "name": "Неоновая ночь",
+      "text": "moody neon night lighting with colored reflections and glow"
+    },
+    {
+      "name": "Свечной свет",
+      "text": "intimate warm candlelight with flickering shadows"
+    },
+    {
+      "name": "Лунная ночь",
+      "text": "cool moonlit night lighting in pale silver-blue tones"
+    },
+    {
+      "name": "Студийный софтбокс",
+      "text": "clean studio softbox lighting on a neutral backdrop"
+    }
+  ],
+  "character": [
+    {
+      "name": "Молодая авантюристка",
+      "text": "a young adventurous woman with wind-tousled hair and an eager expression"
+    },
+    {
+      "name": "Бывалый воин",
+      "text": "a battle-worn warrior man with scars, stubble and a hardened gaze"
+    },
+    {
+      "name": "Элегантная чародейка",
+      "text": "an elegant sorceress with long dark hair and piercing violet eyes"
+    },
+    {
+      "name": "Весёлая школьница",
+      "text": "a cheerful schoolgirl with a bright smile and lively eyes"
+    },
+    {
+      "name": "Старый моряк",
+      "text": "a grizzled old sailor with a weathered face and salt-grey beard"
+    },
+    {
+      "name": "Кибер-хакер",
+      "text": "a lithe cybernetic hacker with augmented eyes and a shaved undercut"
+    }
+  ],
+  "dress": [
+    {
+      "name": "Струящееся средневековое платье",
+      "text": "a flowing medieval gown with embroidered sleeves"
+    },
+    {
+      "name": "Кожаный доспех",
+      "text": "practical studded leather armor with worn straps and buckles"
+    },
+    {
+      "name": "Современный стритвир",
+      "text": "modern streetwear: oversized hoodie, cargo pants and sneakers"
+    },
+    {
+      "name": "Деловой костюм",
+      "text": "a sharply tailored business suit with a crisp shirt"
+    },
+    {
+      "name": "Королевские регалии",
+      "text": "ornate royal regalia with a jeweled mantle and gilded details"
+    },
+    {
+      "name": "Тактическое снаряжение",
+      "text": "black tactical gear with a chest rig and utility belt"
+    }
+  ],
+  "pose": [
+    {
+      "name": "Уверенная стойка",
+      "text": "standing tall and confident with hands on hips"
+    },
+    {
+      "name": "Чтение в кресле",
+      "text": "sitting relaxed in an armchair reading a book, legs crossed"
+    },
+    {
+      "name": "Бег",
+      "text": "mid-stride running at full speed, hair and clothes in motion"
+    },
+    {
+      "name": "На одном колене",
+      "text": "kneeling on one knee with head bowed"
+    },
+    {
+      "name": "Облокотилась на стену",
+      "text": "casually leaning against a wall with arms crossed"
+    },
+    {
+      "name": "Тянется вверх",
+      "text": "stretching upward on tiptoes, arm outstretched toward something above"
+    }
+  ],
+  "camera": [
+    {
+      "name": "Крупный портрет",
+      "text": "close-up portrait, shallow depth of field, sharp focus on the eyes"
+    },
+    {
+      "name": "Широкий общий план",
+      "text": "wide establishing shot showing the full environment"
+    },
+    {
+      "name": "Героический нижний ракурс",
+      "text": "low angle hero shot looking up at the subject"
+    },
+    {
+      "name": "Через плечо",
+      "text": "over-the-shoulder view past the subject toward the scene"
+    },
+    {
+      "name": "Голландский угол",
+      "text": "dutch angle shot with a tilted horizon for tension"
+    },
+    {
+      "name": "В полный рост",
+      "text": "full body shot from a slight distance, whole figure in frame"
+    }
+  ],
+  "style": [
+    {
+      "name": "Кинематографичный фотореализм",
+      "text": "cinematic photorealism, filmic color grading, 35mm photography"
+    },
+    {
+      "name": "Аниме в стиле Гибли",
+      "text": "hand-painted Studio Ghibli style anime, soft watercolor backgrounds"
+    },
+    {
+      "name": "Пастозная живопись маслом",
+      "text": "impasto oil painting with visible brush strokes and rich texture"
+    },
+    {
+      "name": "3D-рендер в стиле Pixar",
+      "text": "polished 3D render in a Pixar-like style, soft global illumination"
+    },
+    {
+      "name": "Тёмная готическая иллюстрация",
+      "text": "dark gothic illustration with intricate linework and muted palette"
+    },
+    {
+      "name": "Акварельный скетч",
+      "text": "loose watercolor sketch with soft bleeds and visible paper grain"
+    }
+  ],
+  "negative": [
+    {
+      "name": "Базовое качество",
+      "text": "blurry, low quality, low resolution, jpeg artifacts"
+    },
+    {
+      "name": "Анатомия",
+      "text": "extra fingers, deformed hands, bad anatomy, mutated limbs"
+    },
+    {
+      "name": "Артефакты",
+      "text": "watermark, signature, text, logo, frame border"
+    },
+    {
+      "name": "Проблемы цвета",
+      "text": "oversaturated colors, washed out, harsh contrast"
+    },
+    {
+      "name": "Чистка аниме",
+      "text": "sketchy lines, unfinished, messy coloring"
+    },
+    {
+      "name": "Защита взрослого возраста",
+      "text": "child, children, minor, underage, under-aged, under 18, underage-looking, childlike face, childlike body, baby face, youthful childlike features, preteen, young teen, teenager, schoolgirl, schoolboy, school uniform, high school student, elementary school, middle school, loli, shota"
+    }
+  ],
+  "emotion": [
+    {
+      "name": "Радостная улыбка",
+      "text": "bright cheerful smile, sparkling eyes, genuinely happy expression"
+    },
+    {
+      "name": "Стеснительная улыбка",
+      "text": "soft shy smile with lowered gaze, bashful and gentle expression"
+    },
+    {
+      "name": "Игривая усмешка",
+      "text": "playful teasing smirk, one eyebrow raised, mischievous look"
+    },
+    {
+      "name": "Уверенный томный взгляд",
+      "text": "confident sultry gaze straight into the camera, slightly parted lips"
+    },
+    {
+      "name": "Безмятежность",
+      "text": "calm serene expression, relaxed features, peaceful half-smile"
+    },
+    {
+      "name": "Удивление",
+      "text": "surprised wide-eyed look, mouth slightly open, hands near the face"
+    },
+    {
+      "name": "Мечтательность",
+      "text": "dreamy pensive gaze looking away, thoughtful faraway expression"
+    },
+    {
+      "name": "Томные глаза",
+      "text": "seductive bedroom eyes, heavy-lidded gaze, subtle inviting smile"
+    },
+    {
+      "name": "Кокетливый взгляд через плечо",
+      "text": "coy glance over the shoulder, flirty sideways look, slight smile"
+    },
+    {
+      "name": "Искренний смех",
+      "text": "laughing with genuine joy, eyes crinkled, candid mid-laugh moment"
+    }
+  ]
+}

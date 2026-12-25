@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.tmp
+*.bak*
+data/saved_prompts.json
+data/refs/
+data/character_refs.json
