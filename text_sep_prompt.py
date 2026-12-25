@@ -480,6 +480,9 @@ def _parse_tag_response(text, count):
     return result
 
 
+TAG_SKIP_FIELDS = ("style", "negative")
+
+
 def _tag_missing_presets(backend, model, mmproj, chunk_size=20, max_length=1024, progress=None, force=False):
     """Tag missing presets, persisting each usable chunk and reporting real results."""
     if backend != BACKEND_GGUF:
@@ -488,11 +491,18 @@ def _tag_missing_presets(backend, model, mmproj, chunk_size=20, max_length=1024,
         raise ValueError("no GGUF model selected")
 
     library = _load_presets()
-    tags = {} if force else _load_preset_tags()
+    if force:
+        existing = _load_preset_tags()
+        tags = {field: existing[field] for field in TAG_SKIP_FIELDS
+                if isinstance(existing.get(field), dict)}
+    else:
+        tags = _load_preset_tags()
     bios = _character_bios()
     missing_by_field = {}
     total = 0
     for field, entries in library.items():
+        if field in TAG_SKIP_FIELDS:
+            continue
         field_tags = tags.setdefault(field, {})
         # Empty lists and missing keys are both untagged.
         missing = [entry for entry in entries if not field_tags.get(entry["name"])]

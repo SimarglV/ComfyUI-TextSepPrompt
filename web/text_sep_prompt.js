@@ -42,6 +42,7 @@ let presetLibraryPromise = null;
 let outfitOwners = {};
 let statusTiers = {};
 const TIER_FIELDS = new Set(["character", "location", "dress"]);
+const TAG_SKIP_FIELDS = new Set(["style", "negative"]);
 function tierOf(field, name) {
   const value = Number(statusTiers?.[field]?.[name]);
   return value === 1 || value === 2 || value === 3 ? value : 0;
@@ -1371,7 +1372,8 @@ function installPresetPicker() {
     if (!button) return;
     const missing = fields
       ? Object.entries(fields).reduce((sum, [field, presets]) => (
-        sum + presets.filter((entry) => !(tagData?.[field]?.[entry.name]?.length)).length), 0)
+        TAG_SKIP_FIELDS.has(field) ? sum : sum
+          + presets.filter((entry) => !(tagData?.[field]?.[entry.name]?.length)).length), 0)
       : 0;
     const force = missing === 0;
     if (force && !confirm("All presets are already tagged. Re-tag everything from scratch?")) return;
@@ -1651,7 +1653,7 @@ function installPresetPicker() {
     evaluate.className = "tsp-preset-clear";
     evaluate.type = "button";
     evaluate.textContent = "Evaluate tags";
-    evaluate.title = "Tag all presets without tags through the LLM, then highlight compatible combinations.";
+    evaluate.title = "Tag all content presets without tags through the LLM; style and negative are excluded.";
     evaluate.onclick = () => evaluateTags();
     evaluateBtn = evaluate;
     const randomize = document.createElement("button");
