@@ -175,7 +175,7 @@ Both work with the `use_pose` toggle.
 | Output | Description |
 |---|---|
 | `positive` | final consistent positive prompt (LoRA triggers + reconciled prompt), per batch |
-| `negative` | combined negative prompt (style negative + user negative + frame rules), or empty |
+| `negative` | combined negative prompt per batch row (style negative + user negative + per-row frame rules), or empty |
 | `structured_prompt` | role-tagged instruction sent to the model, for debugging |
 | `character_name` | selected character preset name |
 | `content_class` | `Dressed` / `Lingerie` / `Edge` / `Nude` / `Explicit` / `Sex` per batch |

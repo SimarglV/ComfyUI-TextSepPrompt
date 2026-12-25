@@ -1550,6 +1550,32 @@ def _truncate_negative(text, max_chars=800):
     return cut
 
 
+def _frame_rules_for_row(content_class, pose_text):
+    """Deterministic per-row negative frame rules."""
+    value = str(content_class or "").lower()
+    explicit = value in ("explicit", "sex")
+    partner = value == "sex" or bool(PARTNER_POSE_RE.search(pose_text or ""))
+    phrases = []
+    if explicit:
+        phrases += ["bystanders", "crowd", "third person", "background people"]
+    if PENETRATION_POSE_RE.search(pose_text or ""):
+        phrases += ["penis outside her body", "dangling penis",
+                    "gap between bodies", "flaccid penis"]
+    if TOY_POSE_RE.search(pose_text or ""):
+        phrases += ["remote control", "tv remote", "game controller",
+                    "buttons on toy", "duplicate toy", "second dildo",
+                    "extra shaft", "detached dildo", "floating toy",
+                    "upside-down dildo", "suction cup at entrance"]
+    if partner:
+        phrases += ["third person", "second man", "extra man", "background people",
+                    "extra hands", "extra fingers", "extra limbs", "detached limbs"]
+    else:
+        phrases += ["extra person", "second person", "duplicate person",
+                    "extra face", "extra hands", "extra fingers",
+                    "extra limbs", "detached limbs"]
+    return list(dict.fromkeys(phrases))
+
+
 def _unpack(out):
     args = getattr(out, "args", None)
     if isinstance(args, (tuple, list)):
@@ -1901,10 +1927,10 @@ class TextSepPrompt:
     RETURN_TYPES = ("STRING", "STRING", "STRING", "STRING", "STRING", "STRING", "STRING", "STRING")
     RETURN_NAMES = ("positive", "negative", "structured_prompt", "character_name",
                     "content_class", "monetization", "character_value", "used_preset_tags")
-    OUTPUT_IS_LIST = (True, False, True, False, True, True, False, True)
+    OUTPUT_IS_LIST = (True, True, True, False, True, True, False, True)
     OUTPUT_TOOLTIPS = (
         "Final consistent positive prompt (LoRA triggers + reconciled prompt).",
-        "Combined negative prompt (style negative + user negative), or empty.",
+        "Combined negative prompt per batch row (style negative + user negative + per-row frame rules), or empty.",
         "Role-tagged instruction sent to the model, for debugging.",
         "Name of the selected character preset, for SaveImage filename_prefix.",
         "Content class per batch: Dressed / Lingerie / Edge / Nude / Explicit / Sex.",
@@ -1947,7 +1973,7 @@ class TextSepPrompt:
             if content_class == "Sex" and _dress_explicitly_undressed(positives[0]):
                 positives[0] = f"{positives[0].rstrip(' ,.;')} {SEX_NUDE_PROMPT_SUFFIX}"
             tags = list(record.get("tags", []))
-            return (positives, negative, [positives[0]], "",
+            return (positives, [negative], [positives[0]], "",
                     [content_class], [monetization], "", [json.dumps(tags, ensure_ascii=False)])
 
         _names, styles = _load_styles()
@@ -2134,61 +2160,46 @@ class TextSepPrompt:
             )
             used_preset_tags.append(json.dumps(row_tags, ensure_ascii=False))
 
-        # Deterministic frame rules for the negative prompt: the reconciler note
-        # only steers the LLM, so the hard "no extra people / no detached limbs"
-        # guarantee is appended to the final negative regardless of backend.
-        solo_only = bool(batch_poses) and not any(
-            PARTNER_POSE_RE.search(p or "") for p in batch_poses)
-        explicit_any = any(str(c).lower() in ("explicit", "sex") for c in content_classes)
-        toy_any = any(TOY_POSE_RE.search(p or "") for p in batch_poses)
-        penetration_any = any(PENETRATION_POSE_RE.search(p or "") for p in batch_poses)
-        frame_phrases = []
-        if explicit_any:
-            frame_phrases += ["bystanders", "crowd", "third person", "background people"]
-        if penetration_any:
-            frame_phrases += ["penis outside her body", "dangling penis",
-                              "gap between bodies", "flaccid penis"]
-        if toy_any:
-            frame_phrases += ["remote control", "tv remote", "game controller",
-                              "buttons on toy", "duplicate toy", "second dildo",
-                              "extra shaft", "detached dildo", "floating toy",
-                              "upside-down dildo", "suction cup at entrance"]
-        if solo_only:
-            frame_phrases += ["extra person", "second person", "extra fingers",
-                              "detached limbs", "extra limbs"]
-        else:
-            frame_phrases += ["third person", "bystanders", "detached limbs"]
-        frame_suffix = ", ".join(dict.fromkeys(frame_phrases))
-
-        if use_negative:
-            if llm_negative:
-                neg_prompt = _build_negative_prompt(
-                    style_negative, negative_prompt, positives[0], frame_rules=frame_suffix
-                )
-                neg_max_tokens = min(int(max_length), NEGATIVE_MAX_TOKENS)
-                if backend == BACKEND_GGUF:
-                    negative = _run_gguf(
-                        model, mmproj, NEGATIVE_SYSTEM, neg_prompt, None,
-                        neg_max_tokens, temperature, top_p, top_k,
-                        max(repeat_penalty, 1.2), ctx_size, seed, timeout_seconds,
+        # Deterministic frame rules are computed per batch row: solo rows must
+        # forbid a second person, while partner rows forbid an extra man/third
+        # person. Each row gets its own negative prompt.
+        negatives = []
+        negative_presets_text = presets("negative")
+        neg_max_tokens = min(int(max_length), NEGATIVE_MAX_TOKENS)
+        for row_index, positive in enumerate(positives):
+            row_pose = batch_poses[row_index] if row_index < len(batch_poses) else ""
+            row_class = content_classes[row_index] if row_index < len(content_classes) else ""
+            frame_suffix = ", ".join(_frame_rules_for_row(row_class, row_pose))
+            if use_negative:
+                if llm_negative:
+                    neg_prompt = _build_negative_prompt(
+                        style_negative, negative_prompt, positive, frame_rules=frame_suffix
                     )
-                else:
-                    if clip is None:
-                        raise ValueError(
-                            'TextSepPrompt: the "gemma (ModelLLM)" backend requires '
-                            "the clip (ModelLLM) input to be connected."
+                    if backend == BACKEND_GGUF:
+                        negative = _run_gguf(
+                            model, mmproj, NEGATIVE_SYSTEM, neg_prompt, None,
+                            neg_max_tokens, temperature, top_p, top_k,
+                            max(repeat_penalty, 1.2), ctx_size, seed, timeout_seconds,
                         )
-                    negative = _run_gemma(
-                        clip, NEGATIVE_SYSTEM, neg_prompt, None, neg_max_tokens,
-                        temperature, top_p, top_k, seed, thinking,
-                    )
-                negative = _truncate_negative((negative + ", " + frame_suffix).strip(" ,"))
+                    else:
+                        if clip is None:
+                            raise ValueError(
+                                'TextSepPrompt: the "gemma (ModelLLM)" backend requires '
+                                "the clip (ModelLLM) input to be connected."
+                            )
+                        negative = _run_gemma(
+                            clip, NEGATIVE_SYSTEM, neg_prompt, None, neg_max_tokens,
+                            temperature, top_p, top_k, seed, thinking,
+                        )
+                    negative = _truncate_negative((negative + ", " + frame_suffix).strip(" ,"))
+                else:
+                    parts = [p for p in (style_negative, negative_presets_text,
+                                         (negative_prompt or "").strip(),
+                                         frame_suffix) if p]
+                    negative = ", ".join(parts)
             else:
-                parts = [p for p in (style_negative, presets("negative"), (negative_prompt or "").strip(),
-                                     frame_suffix) if p]
-                negative = ", ".join(parts)
-        else:
-            negative = ""
+                negative = ""
+            negatives.append(negative)
 
         # Monetization tier of the selected heroine: an explicit widget choice
         # wins, "auto" reads the tier stored on the character preset itself.
@@ -2205,7 +2216,7 @@ class TextSepPrompt:
                         resolved_value = entry.get("value") or "Free"
                         break
 
-        return (positives, negative, structured, character_names,
+        return (positives, negatives, structured, character_names,
                 content_classes, monetizations, resolved_value, used_preset_tags)
 
 
