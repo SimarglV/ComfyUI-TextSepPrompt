@@ -714,7 +714,7 @@ META_NEEDS_VALUES = ("bed", "bath", "seat", "table", "window", "wall", "mirror",
 META_FRAMING_VALUES = ("closeup", "medium", "full-body")
 META_BOOL_FIELDS = {
     "dress": ("undressed",),
-    "pose": ("partner", "solo", "pov", "explicit_act", "hands_occupied"),
+    "pose": ("partner", "solo", "pov", "explicit_act", "hands_occupied", "needs_full_body"),
     "location": ("crowd",),
     "camera": ("pov", "selfie", "over_shoulder"),
     "emotion": ("negative", "passionate", "morphing"),
@@ -727,6 +727,10 @@ _META_CAMERA_SELFIE_RE = re.compile(
     r"\bselfie\b|phone camera|phone visible|camera held|arm'?s length|handheld", re.IGNORECASE)
 _META_CAMERA_OVER_SHOULDER_RE = re.compile(
     r"\bover[- ](?:the[- ])?shoulder\b|past the subject", re.IGNORECASE)
+_META_POSE_FULL_BODY_RE = re.compile(
+    r"\b(?:legs?|thighs?|hips?|pelvis|knees?|kneeling|squatting|crawling|all fours|"
+    r"lying|reclining|straddling|sitting|spread|ankles?|calves|feet|foot|toes|split|"
+    r"backbend|bridge|bent over|on her back|on her stomach|on her side)\b", re.IGNORECASE)
 _META_POV_POSE_RE = re.compile(
     r"\bpov\b|first[- ]person|point of view|view from (?:his|the|above|behind)|"
     r"from his (?:eyes|waist|hands|shoulders)", re.IGNORECASE)
@@ -783,6 +787,11 @@ def _default_preset_meta(field, entry, tags=None):
             "pov": "pov" in tags or bool(_META_POV_POSE_RE.search(combined)),
             "explicit_act": level == "explicit",
             "hands_occupied": bool(_META_POSE_HANDS_BUSY_RE.search(text)),
+            "needs_full_body": (
+                level in ("explicit", "sex")
+                or "full-body" in tags
+                or bool(_META_POSE_FULL_BODY_RE.search(text))
+            ),
             "needs": list(dict.fromkeys(needs)),
         }
     if field == "location":
@@ -1205,6 +1214,7 @@ RULES:
    - Medium / waist-up: face, hair, upper clothing, upper body pose; background in one short phrase only, never an inventory of the location.
    - Full body / wide / establishing: full outfit including footwear, the whole pose, and a compact description of the surroundings — still keep the surroundings shorter than the description of the heroine.
    - Low angle: the viewer looks up from below — the subject appears tall and towering, more ceiling/sky than floor is visible. High angle: the viewer looks down from above — more floor than ceiling is visible. Describe the subject and scene as they appear from that exact viewpoint.
+   - For Explicit or Sex content, or when POSE requires the body, legs, hips, genitals or a full-body action, NEVER use a close-up/headshot or portrait framing: widen it to medium or full-body so the pose/act stays visible. Never duplicate the heroine, split the image into panels, create a collage or character sheet to satisfy a framing/content conflict.
 8. Describe ONLY what the camera can see. Compress or drop everything outside the frame: if the framing does not show the legs, do not describe footwear; if it does not show the environment, do not inventory it. Never expand or shift the framing to fit the content — adapt the content to the framing.
 9. LOCATION contributes only what is visible directly behind/around the subject from this camera: one compact scene sentence or two at most. Summarize the LOCATION — never reproduce its full list of objects — and never transfer location objects or location-typical clothing onto the character. By default the subject is the only person in the frame: do not invent background people that no text field mentions. If the location or base prompt explicitly includes people (a crowd, staff, passers-by), keep them clearly in the background, subordinate to the scene, never interacting with or duplicating the subject — EXCEPT for Explicit or Sex content, where rule 21 overrides this and all people from LOCATION are omitted: show the venue completely empty and deserted. Mirror or reflective surfaces show only her single reflection.
 10. POSE: describe the pose as seen from this camera. If part of the pose is hidden or out of frame, describe only the visible parts.
@@ -1511,9 +1521,11 @@ def _build_user_prompt(style, camera, location, lighting, character, dress, pose
         _field("POSE / ACTION", pose),
         _field("BASE PROMPT", base),
     ]
-    note = ""
+    note = ("\n\nSINGLE COHERENT IMAGE: one photograph with one view of one scene. "
+            "Never split the frame into panels, collage, character sheet or multiple views, "
+            "and never duplicate the heroine.")
     if pose and (pose or "").strip():
-        note = "\n\nThe pose/action must come ONLY from the POSE / ACTION field. Ignore the pose shown in any other reference image."
+        note += "\n\nThe pose/action must come ONLY from the POSE / ACTION field. Ignore the pose shown in any other reference image."
     partner_pose = bool(PARTNER_POSE_RE.search(pose or ""))
     if partner_pose:
         note += "\n\nPARTNER POSE: show exactly two adults, the heroine and one adult male partner, in the action specified by POSE / ACTION. No bystanders, background people, third person, or detached limbs. Keep each visible hand, arm, leg and foot anatomically attached to the correct person; do not duplicate hands or limbs."
@@ -1539,6 +1551,17 @@ def _build_user_prompt(style, camera, location, lighting, character, dress, pose
     if loras:
         body = "ACTIVE LoRAS (adapters applied by the target image workflow):\n" + loras + "\n\n" + body
     return image_mapping + body
+
+
+DEFAULT_PHOTO_NEGATIVE = "anime, cartoon, cel shading, flat illustration"
+_ILLUSTRATIVE_STYLE_RE = re.compile(
+    r"\b(?:anime|manga|cartoon|comic|illustration|illustrated|painting|watercolor|"
+    r"watercolour|sketch|drawing|cel[- ]?shad\w*|3d render|pixar|ghibli|line art|flat art)\b",
+    re.IGNORECASE)
+
+
+def _style_is_illustrative(style_text):
+    return bool(_ILLUSTRATIVE_STYLE_RE.search(str(style_text or "")))
 
 
 def _build_negative_prompt(style_negative, user_negative, positive, frame_rules="", preset_negative=""):
@@ -1578,11 +1601,20 @@ def _truncate_negative(text, max_chars=800):
     return cut
 
 
-def _validate_scene_pair(pose_text, camera_text, pose_meta, camera_meta, partner_scene):
+def _widen_camera_text(camera_text):
+    cleaned = re.sub(r"(?i)\bclose[- ]?up(?:\s+portrait)?\b", "", camera_text or "")
+    cleaned = re.sub(r"(?i)\bsharp focus on the eyes\b", "sharp focus on the subject", cleaned)
+    cleaned = re.sub(r"\s*,\s*,+", ", ", cleaned).strip(" ,.;")
+    framing = "full-body shot showing her whole body"
+    return f"{framing}, {cleaned}" if cleaned else framing
+
+
+def _validate_scene_pair(pose_text, camera_text, pose_meta, camera_meta, partner_scene, content_class=""):
     """Validate camera/pose metadata before generation; return adjusted camera text."""
     pose_meta = pose_meta if isinstance(pose_meta, dict) else {}
     camera_meta = camera_meta if isinstance(camera_meta, dict) else {}
     camera_text = str(camera_text or "").strip()
+    content = str(content_class or "").lower()
     pose_pov = bool(pose_meta.get("pov"))
     camera_pov = bool(camera_meta.get("pov"))
     if pose_meta.get("partner") and not partner_scene:
@@ -1603,6 +1635,9 @@ def _validate_scene_pair(pose_text, camera_text, pose_meta, camera_meta, partner
             "TextSepPrompt: selfie camera conflicts with a pose that occupies both hands. "
             "Choose a different camera or pose."
         )
+    if camera_text and camera_meta.get("framing") == "closeup" and (
+            content in ("explicit", "sex") or pose_meta.get("needs_full_body")):
+        camera_text = _widen_camera_text(camera_text)
     if camera_text and camera_meta.get("over_shoulder") and not pose_meta.get("partner"):
         lower = camera_text.lower()
         if "only her shoulder" not in lower and "her own shoulder" not in lower:
@@ -2206,7 +2241,7 @@ class TextSepPrompt:
             camera_line = _validate_scene_pair(
                 one_pose, camera_line,
                 line_meta("pose", one_pose), line_meta("camera", camera_line),
-                bool(partner_scene),
+                bool(partner_scene), content_class=content_class,
             )
             lora_context = _build_lora_context(lora_state)
             user_prompt = _build_user_prompt(
@@ -2251,6 +2286,9 @@ class TextSepPrompt:
         # person. Each row gets its own negative prompt.
         negatives = []
         negative_presets_text = presets("negative")
+        default_photo_negative = (
+            "" if _style_is_illustrative(style_prompt) else DEFAULT_PHOTO_NEGATIVE
+        )
         neg_max_tokens = min(int(max_length), NEGATIVE_MAX_TOKENS)
         for row_index, positive in enumerate(positives):
             row_pose = batch_poses[row_index] if row_index < len(batch_poses) else ""
@@ -2278,13 +2316,14 @@ class TextSepPrompt:
                             clip, NEGATIVE_SYSTEM, neg_prompt, None, neg_max_tokens,
                             temperature, top_p, top_k, seed, thinking,
                         )
-                    fixed_tail = _join_negative_parts(negative_presets_text, frame_suffix)
+                    fixed_tail = _join_negative_parts(
+                        default_photo_negative, negative_presets_text, frame_suffix)
                     budget = max(240, 800 - len(fixed_tail) - 2)
                     negative = _join_negative_parts(
                         _truncate_negative(negative, budget), fixed_tail)
                 else:
                     negative = _join_negative_parts(
-                        style_negative, negative_presets_text,
+                        default_photo_negative, style_negative, negative_presets_text,
                         (negative_prompt or "").strip(), frame_suffix)
             else:
                 negative = ""

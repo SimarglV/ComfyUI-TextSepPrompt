@@ -30,6 +30,7 @@ const META_SCHEMA = {
       ["pov", "POV pose"],
       ["explicit_act", "Explicit act"],
       ["hands_occupied", "Both hands occupied"],
+      ["needs_full_body", "Needs full-body framing"],
     ],
     lists: [["needs", "Required surfaces", META_SURFACES]],
   },
@@ -827,6 +828,7 @@ function installPresetPicker() {
         pov: !!raw.pov,
         explicitAct: !!raw.explicit_act,
         handsOccupied: !!raw.hands_occupied,
+        needsFullBody: !!raw.needs_full_body,
         selfie: !!raw.selfie,
         overShoulder: !!raw.over_shoulder,
         needs: Array.isArray(raw.needs) ? raw.needs : [],
@@ -910,6 +912,9 @@ function installPresetPicker() {
         }
         if (opts.handsOccupied) {
           entries = entries.filter((entry) => !entryMeta("camera", entry).selfie);
+        }
+        if (opts.needsFullBody) {
+          entries = entries.filter((entry) => entryMeta("camera", entry).framing !== "closeup");
         }
       }
       let rows = entries.map((entry) => {
@@ -1055,6 +1060,8 @@ function installPresetPicker() {
       const camera = roll("camera", scene.sceneTags, scene.vetoTags, excludeByField.camera || new Set(), {
         pov: scene.pair.poseMeta.pov,
         handsOccupied: scene.pair.poseMeta.handsOccupied,
+        needsFullBody: target === "explicit" || target === "sex"
+          || scene.pair.poseMeta.needsFullBody,
       });
       if (camera) {
         for (const tag of tagsOf("camera", camera.name)) scene.sceneTags.add(tag);

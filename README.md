@@ -72,7 +72,7 @@ Semantic preset data is stored in `data/preset_meta.json` and edited per preset 
 **⚙** button in the preset picker. The backend validates and sanitizes metadata on save.
 
 - **dress**: `level` (`dressed/lingerie/edge/nude/explicit/sex`), `undressed`
-- **pose**: `level`, `partner`, `solo`, `pov`, `explicit_act`, `hands_occupied`, `needs` (`bed/bath/seat/table/window/wall/mirror/floor`)
+- **pose**: `level`, `partner`, `solo`, `pov`, `explicit_act`, `hands_occupied`, `needs_full_body`, `needs` (`bed/bath/seat/table/window/wall/mirror/floor`)
 - **location**: `crowd`, `provides` (same surface values)
 - **camera**: `pov`, `framing` (`closeup/medium/full-body`), `selfie`, `over_shoulder`
 - **emotion**: `negative`, `passionate`, `morphing`
@@ -84,8 +84,12 @@ remains only as a fallback for free-form text and unplanned batch input.
 Before generation, camera/pose metadata is validated: POV camera/pose mismatches, selfie
 cameras with a both-hands-occupied pose, and partner poses with `partner_scene` off raise
 a clear error; solo over-the-shoulder cameras are clarified with an explicit "her own
-shoulder only, no other person" clause. Selected negative presets are sent to the LLM
-negative generator and appended deterministically to each row's negative prompt.
+shoulder only, no other person" clause. A `close-up` camera is widened to a full-body
+shot when the content is Explicit/Sex or the pose needs a full-body view. Selected
+negative presets are sent to the LLM negative generator and appended deterministically to
+each row's negative prompt. In the non-LLM negative mode, `anime, cartoon, cel shading,
+flat illustration` is always added unless the chosen style is illustrative (anime, comic,
+painting, watercolor, 3D render, etc.).
 
 ### Randomize
 `Randomize` builds a coherent scene from preset tags and hard semantic constraints, then samples among the best-weighted valid candidates:
