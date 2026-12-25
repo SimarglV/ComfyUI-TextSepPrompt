@@ -2025,11 +2025,14 @@ class TextSepSaveImage:
     def save(self, images, filename_prefix="TextSepPrompt", character_name="",
              content_class="", monetization="", character_value=""):
         import numpy as np
-        from PIL import Image
+        from PIL import Image, PngImagePlugin
 
         out_dir = folder_paths.get_output_directory()
-        prefix, subfolder, full_path = folder_paths.get_save_image_path(filename_prefix, out_dir)[:3]
-        results = []
+        height = int(images.shape[1]) if len(images.shape) > 1 else 0
+        width = int(images.shape[2]) if len(images.shape) > 2 else 0
+        full_output_folder, filename, counter, subfolder, _prefix = (
+            folder_paths.get_save_image_path(filename_prefix, out_dir, width, height)
+        )
         meta = {}
         if character_name:
             meta["character"] = str(character_name)
@@ -2044,37 +2047,20 @@ class TextSepSaveImage:
             suffix += "_" + str(content_class)
         if monetization:
             suffix += "_" + str(monetization)
-        for i in range(images.shape[0]):
-            arr = (images[i].cpu().numpy() * 255.0).astype(np.uint8)
+        results = []
+        for batch_number in range(images.shape[0]):
+            arr = np.clip(images[batch_number].cpu().numpy() * 255.0, 0, 255).astype(np.uint8)
             pil = Image.fromarray(arr)
-            base = f"{prefix}_{i:05d}{suffix}.png"
-            path = folder_paths.get_annotated_filepath(base)
-            pil.save(path, compress_level=4)
-            if meta:
-                _append_png_text(path, meta)
-            results.append({"filename": base, "subfolder": subfolder, "type": "output"})
+            pnginfo = PngImagePlugin.PngInfo()
+            for key, value in meta.items():
+                pnginfo.add_text(key, value)
+            base = filename.replace("%batch_num%", str(batch_number))
+            file = f"{base}_{counter:05d}{suffix}.png"
+            pil.save(os.path.join(full_output_folder, file), pnginfo=pnginfo,
+                     compress_level=4)
+            results.append({"filename": file, "subfolder": subfolder, "type": "output"})
+            counter += 1
         return {"ui": {"images": results}}
-
-
-def _append_png_text(path, meta):
-    """Append tEXt chunks (key = field name, value = value) to an existing PNG."""
-    import struct
-    import zlib
-
-    with open(path, "rb") as f:
-        data = f.read()
-    def make_chunk(ctype, payload):
-        return (struct.pack(">I", len(payload)) + ctype + payload
-                + struct.pack(">I", zlib.crc32(ctype + payload) & 0xFFFFFFFF))
-
-    text_chunks = b"".join(make_chunk(b"tEXt", f"{k}\x00{v}".encode("utf-8"))
-                           for k, v in meta.items())
-    # tEXt chunks must follow IHDR (data[0:8] is the PNG signature;
-    # data[8:8+25] is the IHDR chunk: 4 len + 4 type + 13 payload + 4 crc).
-    insert_at = 8 + 25
-    out = data[:insert_at] + text_chunks + data[insert_at:]
-    with open(path, "wb") as f:
-        f.write(out)
 
 
 NODE_CLASS_MAPPINGS = {"TextSepPrompt": TextSepPrompt,
