@@ -66,8 +66,22 @@ The custom widget manages preset libraries per field (`presets.json` + user pres
 Tags are given by the LLM only for content fields. `style` and `negative` are
 intentionally excluded from auto-tagging.
 
-### Randomize
+## Preset metadata
 
+Semantic preset data is stored in `data/preset_meta.json` and edited per preset with the
+**⚙** button in the preset picker. The backend validates and sanitizes metadata on save.
+
+- **dress**: `level` (`dressed/lingerie/edge/nude/explicit/sex`), `undressed`
+- **pose**: `level`, `partner`, `solo`, `pov`, `explicit_act`, `needs` (`bed/bath/seat/table/window/wall/mirror/floor`)
+- **location**: `crowd`, `provides` (same surface values)
+- **camera**: `pov`, `framing` (`closeup/medium/full-body`)
+- **emotion**: `negative`, `passionate`, `morphing`
+
+`Randomize` uses only this metadata plus tags — no text regexes. Single-scene composition
+also prefers metadata when dress/pose come from selected presets; the text classifier
+remains only as a fallback for free-form text and unplanned batch input.
+
+### Randomize
 `Randomize` builds a coherent scene from preset tags and hard semantic constraints, then samples among the best-weighted valid candidates:
 
 - target content level comes from `random_content_mix` in batch mode or a weighted random level in single mode;
@@ -179,6 +193,6 @@ appear under **TextSepPrompt**:
 - `Save Promt`
 
 The `data/` folder must contain `presets.json`, `custom_presets.json`,
-`preset_tags.json`, `character_bios.json`, `outfit_owners.json` and `status_tiers.json`.
-`data/saved_prompts.json` is created automatically on first save; `data/refs/` is an
-optional legacy asset folder not referenced by the current code.
+`preset_tags.json`, `preset_meta.json`, `character_bios.json`, `outfit_owners.json` and
+`status_tiers.json`. `data/saved_prompts.json` is created automatically on first save;
+`data/refs/` is an optional legacy asset folder not referenced by the current code.

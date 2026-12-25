@@ -701,6 +701,188 @@ def _classify_content(dress_text, pose_text):
     return "Dressed", "Free"
 
 
+PRESET_META_PATH = Path(__file__).parent / "data" / "preset_meta.json"
+_PRESET_META_LOCK = threading.RLock()
+META_SCHEMA_FIELDS = ("dress", "pose", "location", "camera", "emotion")
+META_LEVELS = ("dressed", "lingerie", "edge", "nude", "explicit", "sex")
+META_LEVEL_RANK = {"dressed": 0, "lingerie": 1, "edge": 1.5, "nude": 2, "explicit": 3, "sex": 4}
+META_LEVEL_CLASS = {
+    "dressed": "Dressed", "lingerie": "Lingerie", "edge": "Edge",
+    "nude": "Nude", "explicit": "Explicit", "sex": "Sex",
+}
+META_NEEDS_VALUES = ("bed", "bath", "seat", "table", "window", "wall", "mirror", "floor")
+META_FRAMING_VALUES = ("closeup", "medium", "full-body")
+META_BOOL_FIELDS = {
+    "dress": ("undressed",),
+    "pose": ("partner", "solo", "pov", "explicit_act"),
+    "location": ("crowd",),
+    "camera": ("pov",),
+    "emotion": ("negative", "passionate", "morphing"),
+}
+_META_POV_POSE_RE = re.compile(
+    r"\bpov\b|first[- ]person|point of view|view from (?:his|the|above|behind)|"
+    r"from his (?:eyes|waist|hands|shoulders)", re.IGNORECASE)
+_META_SOLO_POSE_RE = re.compile(
+    r"\b(?:alone|solo|herself|selfie|her own|on her own)\b", re.IGNORECASE)
+_META_CROWD_RE = re.compile(
+    r"\b(?:crowd|cosplayers?|guests?|patrons?|audience|spectators?|bystanders?|"
+    r"passers-?by|attendees?|partygoers?)\b", re.IGNORECASE)
+_META_MORPHING_EMOTION_RE = re.compile(
+    r"\b(?:cry|crying|tears?|sad|sob|angry|anger|glare|glower\w*|scowl\w*|sneer\w*|"
+    r"seeth\w*|side[- ]?eye|snarl|disgust|gag|grimace|fear|fright|scared|scow\w*|"
+    r"contempt|distaste|frown|wince|pursed|puffed|duck-face|fish[- ]?face|pucker\w*|"
+    r"pout\w*|cross[- ]?eyed|eye[- ]?roll\w*|rolled (?:her )?eyes|silly face|"
+    r"goofy face|grief|griev\w*|distress\w*|horror|terrified|panic\w*|hysteric\w*|"
+    r"furious|enraged|growl\w*|cartoon|shock|trembl|scream)\b", re.IGNORECASE)
+_META_POSE_NEED_RULES = (
+    (re.compile(r"\b(?:bed|mattress|sheets?|pillow|blanket|duvet)\b", re.IGNORECASE), "bed"),
+    (re.compile(r"\b(?:bathtub|bath|shower|sauna)\b", re.IGNORECASE), "bath"),
+    (re.compile(r"\b(?:couch|sofa|armchair|chair|stool|bench|seat)\b", re.IGNORECASE), "seat"),
+    (re.compile(r"\b(?:table|counter|worktop|desk|workbench)\b", re.IGNORECASE), "table"),
+    (re.compile(r"\b(?:windowsill|window sill)\b", re.IGNORECASE), "window"),
+    (re.compile(r"\b(?:wall|doorframe|doorway)\b", re.IGNORECASE), "wall"),
+    (re.compile(r"\bmirror\b", re.IGNORECASE), "mirror"),
+    (re.compile(r"\b(?:floor|rug|carpet|mat)\b", re.IGNORECASE), "floor"),
+)
+_META_LOCATION_PROVIDES_RULES = (
+    (re.compile(r"\b(?:bed|bedroom|mattress|hotel room|suite|sheets?|pillow|blanket|couch|sofa)\b", re.IGNORECASE), "bed"),
+    (re.compile(r"\b(?:bath|bathtub|shower|sauna|spa|pool|water|beach|sea|lake|ocean)\b", re.IGNORECASE), "bath"),
+    (re.compile(r"\b(?:couch|sofa|chair|armchair|bench|stool|seat|booth|train|bus|car|taxi|theatre|cinema)\b", re.IGNORECASE), "seat"),
+    (re.compile(r"\b(?:table|counter|worktop|kitchen|bar|cafe|restaurant|office|desk|workbench)\b", re.IGNORECASE), "table"),
+    (re.compile(r"\b(?:window|windowsill)\b", re.IGNORECASE), "window"),
+    (re.compile(r"\b(?:wall|corridor|hallway|alley|street|room|studio|loft|lobby)\b", re.IGNORECASE), "wall"),
+    (re.compile(r"\b(?:mirror|bathroom|dressing room)\b", re.IGNORECASE), "mirror"),
+    (re.compile(r"\b(?:floor|rug|carpet)\b", re.IGNORECASE), "floor"),
+)
+
+
+def _default_preset_meta(field, entry, tags=None):
+    tags = list(tags or [])
+    name = str(entry.get("name") or "")
+    text = str(entry.get("text") or "")
+    combined = f"{name} {text}"
+    if field == "dress":
+        level, _ = _classify_content(text, "")
+        return {"level": level.lower(), "undressed": _dress_explicitly_undressed(text)}
+    if field == "pose":
+        level, _ = _classify_content("", text)
+        level = level.lower()
+        needs = [key for pattern, key in _META_POSE_NEED_RULES if pattern.search(text)]
+        return {
+            "level": level,
+            "partner": "partner" in tags or bool(PARTNER_POSE_RE.search(combined)),
+            "solo": "alone" in tags or bool(_META_SOLO_POSE_RE.search(combined)),
+            "pov": "pov" in tags or bool(_META_POV_POSE_RE.search(combined)),
+            "explicit_act": level == "explicit",
+            "needs": list(dict.fromkeys(needs)),
+        }
+    if field == "location":
+        provides = ["floor"]
+        for pattern, key in _META_LOCATION_PROVIDES_RULES:
+            if pattern.search(text):
+                provides.append(key)
+        if "water" in tags:
+            provides.append("bath")
+        if "urban" in tags:
+            provides.append("wall")
+        if "nature" in tags or "outdoor" in tags:
+            provides.append("floor")
+        if "indoor" in tags:
+            provides.append("wall")
+        return {
+            "crowd": "crowd" in tags or bool(_META_CROWD_RE.search(text)),
+            "provides": list(dict.fromkeys(provides)),
+        }
+    if field == "camera":
+        pov = "pov" in tags or bool(re.search(r"\bpov\b|first[- ]person|point of view", combined, re.IGNORECASE))
+        if "closeup" in tags:
+            framing = "closeup"
+        elif "full-body" in tags:
+            framing = "full-body"
+        elif re.search(r"\b(?:close[- ]?up|portrait|headshot)\b", text, re.IGNORECASE):
+            framing = "closeup"
+        elif re.search(r"\b(?:wide|full[- ]?body|full body|establishing|panoramic)\b", text, re.IGNORECASE):
+            framing = "full-body"
+        else:
+            framing = "medium"
+        return {"pov": pov, "framing": framing}
+    if field == "emotion":
+        return {
+            "negative": "negative" in tags,
+            "passionate": "passionate" in tags,
+            "morphing": bool(_META_MORPHING_EMOTION_RE.search(text)),
+        }
+    return {}
+
+
+def _sanitize_preset_meta(field, meta):
+    clean = {}
+    if not isinstance(meta, dict):
+        return clean
+    if field in ("dress", "pose"):
+        level = str(meta.get("level", "")).strip().lower()
+        if level in META_LEVELS:
+            clean["level"] = level
+    for key in META_BOOL_FIELDS.get(field, ()):
+        if key in meta:
+            clean[key] = bool(meta[key])
+    list_key = "needs" if field == "pose" else "provides" if field == "location" else None
+    if list_key and isinstance(meta.get(list_key), list):
+        clean[list_key] = list(dict.fromkeys(
+            str(value).strip().lower() for value in meta[list_key]
+            if str(value).strip().lower() in META_NEEDS_VALUES))
+    if field == "camera":
+        framing = str(meta.get("framing", "")).strip().lower()
+        if framing in META_FRAMING_VALUES:
+            clean["framing"] = framing
+    return clean
+
+
+def _load_preset_meta():
+    with _PRESET_META_LOCK:
+        if not PRESET_META_PATH.exists():
+            return {}
+        try:
+            data = json.loads(PRESET_META_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+
+def _save_preset_meta(data):
+    with _PRESET_META_LOCK:
+        _write_json_atomic(PRESET_META_PATH, data)
+
+
+def _merged_preset_meta(library):
+    """Return {field: {name: meta}} with defaults filled for schema fields."""
+    with _PRESET_META_LOCK:
+        meta = _load_preset_meta()
+        tags = _load_preset_tags()
+        changed = False
+        for field in META_SCHEMA_FIELDS:
+            entries = library.get(field, [])
+            field_meta = meta.get(field)
+            if not isinstance(field_meta, dict):
+                field_meta = meta[field] = {}
+                changed = True
+            names = set()
+            for entry in entries:
+                name = entry.get("name")
+                if not name:
+                    continue
+                names.add(name)
+                if not isinstance(field_meta.get(name), dict):
+                    field_meta[name] = _default_preset_meta(
+                        field, entry, tags.get(field, {}).get(name, []))
+                    changed = True
+            stale = [name for name in field_meta if name not in names]
+            for name in stale:
+                del field_meta[name]
+                changed = True
+        return meta, changed
+
+
 def _load_outfit_owners():
     """Return {field: {character: [preset names]}} for character-bound presets."""
     if not _OUTFIT_OWNERS_PATH.exists():
@@ -752,6 +934,12 @@ def _rename_preset_references(field, old_name, new_name):
         if isinstance(field_tags, dict) and old_name in field_tags:
             field_tags[new_name] = field_tags.pop(old_name)
             _save_preset_tags(tags)
+    with _PRESET_META_LOCK:
+        meta = _load_preset_meta()
+        field_meta = meta.get(field)
+        if isinstance(field_meta, dict) and old_name in field_meta:
+            field_meta[new_name] = field_meta.pop(old_name)
+            _save_preset_meta(meta)
     if field in STATUS_TIER_FIELDS:
         tiers = _load_status_tiers()
         field_tiers = tiers.get(field)
@@ -783,6 +971,12 @@ def _remove_preset_references(field, name):
         if isinstance(field_tags, dict) and name in field_tags:
             del field_tags[name]
             _save_preset_tags(tags)
+    with _PRESET_META_LOCK:
+        meta = _load_preset_meta()
+        field_meta = meta.get(field)
+        if isinstance(field_meta, dict) and name in field_meta:
+            del field_meta[name]
+            _save_preset_meta(meta)
     if field in STATUS_TIER_FIELDS:
         tiers = _load_status_tiers()
         field_tiers = tiers.get(field)
@@ -910,6 +1104,33 @@ def _selected_preset_names(preset_state, field, library=None):
         library = _load_presets()
     return [entry["name"] for entry in library.get(field, [])
             if chosen.get(entry["name"])]
+
+
+def _meta_content_class(library, preset_state, use_dress, use_pose,
+                        raw_dress, raw_pose, batch_mode, meta=None):
+    """Use persisted preset metadata when fields come solely from selected presets."""
+    if batch_mode or str(raw_dress or "").strip() or str(raw_pose or "").strip():
+        return None
+    levels = []
+    if meta is None:
+        meta, _changed = _merged_preset_meta(library)
+    for field, enabled in (("dress", use_dress), ("pose", use_pose)):
+        if not enabled:
+            continue
+        names = _selected_preset_names(preset_state, field, library)
+        if not names:
+            return None
+        for name in names:
+            entry_meta = meta.get(field, {}).get(name)
+            if not isinstance(entry_meta, dict):
+                return None
+            level = entry_meta.get("level")
+            if level not in META_LEVEL_RANK:
+                return None
+            levels.append(level)
+    if not levels:
+        return None
+    return META_LEVEL_CLASS[max(levels, key=META_LEVEL_RANK.get)]
 
 
 _BRACE_GROUP_RE = re.compile(r"\{([^{}]*)\}")
@@ -1732,6 +1953,7 @@ class TextSepPrompt:
         _names, styles = _load_styles()
 
         library = _load_presets()
+        content_meta = None if batch_mode else _merged_preset_meta(library)[0]
         character_names = (
             ", ".join(_selected_preset_names(preset_state, "character", library))
             if use_character else ""
@@ -1845,6 +2067,11 @@ class TextSepPrompt:
             emotion_text = pick("emotion")
             dress_line = pick("dress") if use_dress else ""
             content_class, monetization = _classify_content(dress_line, one_pose)
+            meta_class = _meta_content_class(
+                library, preset_state, use_dress, use_pose, dress, pose, batch_mode, content_meta)
+            if meta_class:
+                content_class = meta_class
+                monetization = "Paid" if content_class in ("Explicit", "Sex") else "Free"
             try:
                 planned_levels = json.loads(random_content_levels or "[]")
             except (TypeError, json.JSONDecodeError):
@@ -2132,10 +2359,15 @@ if PromptServer is not None:
     @PromptServer.instance.routes.get("/textsepprompt/presets")
     async def preset_library(request):
         try:
+            library = _load_presets()
+            meta, changed = _merged_preset_meta(library)
+            if changed:
+                _save_preset_meta(meta)
             return web.json_response({
-                "fields": _load_presets(),
+                "fields": library,
                 "owners": _load_outfit_owners(),
                 "tiers": _load_status_tiers(),
+                "meta": meta,
             })
         except (OSError, ValueError, json.JSONDecodeError) as error:
             return web.json_response({"error": str(error)}, status=500)
@@ -2252,6 +2484,41 @@ if PromptServer is not None:
                 return web.json_response({"error": str(error)}, status=500)
         return web.json_response({"field": field, "name": name, "tags": clean})
 
+    @PromptServer.instance.routes.post("/textsepprompt/meta/set")
+    async def set_preset_meta(request):
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"error": "invalid JSON body"}, status=400)
+        field = str(body.get("field", "")).strip()
+        name = str(body.get("name", "")).strip()
+        meta = body.get("meta")
+        if field not in META_SCHEMA_FIELDS or not name or not isinstance(meta, dict):
+            return web.json_response(
+                {"error": "field (dress|pose|location|camera|emotion), name and meta are required"},
+                status=400)
+        library = _load_presets()
+        entry = next((item for item in library.get(field, [])
+                      if item.get("name") == name), None)
+        if entry is None:
+            return web.json_response(
+                {"error": f"preset not found: {field}/{name}"}, status=404)
+        clean = _sanitize_preset_meta(field, meta)
+        if field in ("dress", "pose") and "level" not in clean:
+            return web.json_response(
+                {"error": "level is required for dress/pose metadata"}, status=400)
+        with _PRESET_META_LOCK:
+            data = _load_preset_meta()
+            field_meta = data.get(field)
+            if not isinstance(field_meta, dict):
+                field_meta = data[field] = {}
+            field_meta[name] = clean
+            try:
+                _save_preset_meta(data)
+            except OSError as error:
+                return web.json_response({"error": str(error)}, status=500)
+        return web.json_response({"field": field, "name": name, "meta": clean})
+
     @PromptServer.instance.routes.post("/textsepprompt/tags")
     async def evaluate_preset_tags(request):
         try:
@@ -2304,7 +2571,18 @@ if PromptServer is not None:
             _save_custom_presets(data)
         except OSError as error:
             return web.json_response({"error": str(error)}, status=500)
-        return web.json_response({"field": field, "name": final_name})
+        meta_entry = _default_preset_meta(
+            field, {"name": final_name, "text": text},
+            _load_preset_tags().get(field, {}).get(final_name, []))
+        if meta_entry:
+            with _PRESET_META_LOCK:
+                meta = _load_preset_meta()
+                meta.setdefault(field, {})[final_name] = meta_entry
+                try:
+                    _save_preset_meta(meta)
+                except OSError:
+                    pass
+        return web.json_response({"field": field, "name": final_name, "meta": meta_entry})
 
     @PromptServer.instance.routes.post("/textsepprompt/presets/update")
     async def update_preset(request):
@@ -2350,7 +2628,19 @@ if PromptServer is not None:
                 return web.json_response({"error": str(error)}, status=500)
             if final_name != name:
                 _rename_preset_references(field, name, final_name)
-        return web.json_response({"field": field, "name": final_name, "text": text})
+            meta_entry = _default_preset_meta(
+                field, {"name": final_name, "text": text},
+                _load_preset_tags().get(field, {}).get(final_name, []))
+            if meta_entry:
+                with _PRESET_META_LOCK:
+                    meta = _load_preset_meta()
+                    meta.setdefault(field, {})[final_name] = meta_entry
+                    try:
+                        _save_preset_meta(meta)
+                    except OSError:
+                        pass
+        return web.json_response(
+            {"field": field, "name": final_name, "text": text, "meta": meta_entry})
 
     @PromptServer.instance.routes.post("/textsepprompt/presets/delete")
     async def delete_preset(request):

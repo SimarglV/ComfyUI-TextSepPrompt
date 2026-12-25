@@ -4,12 +4,6 @@ const NODE = "TextSepPrompt";
 const PRESET_LIBRARY_URL = "/textsepprompt/presets";
 const SAVED_PROMPTS_URL = "/textsepprompt/library";
 const PICKER_HEIGHT = 430;
-const PARTNER_POSE_RE = /\b(partner|male partner|boyfriend|husband|his (?:face|hand|hands|hips|waist|body)|on a man|with a man|man (?:behind|on|under|holding|touching|gripping)|couple|two people|another person|someone behind her|someone holding her|each other|one another|\b(?:him|his)\b)\b/i;
-const SOLO_ONLY_POSE_RE = /\b(alone|solo|herself|selfie|her own|on her own)\b/i;
-const EXPLICIT_CONTENT_POSE_RE = /genitals|penetrat|intercourse|oral sex|blowjob|fingering|vibrator|dildo|masturbat|clit|pussy|orgasm|legs? spread|spread(?:ing)? (?:her )?(?:legs|wide)|sex toy/i;
-const SEX_UNDRESSED_DRESS_RE = /\b(?:fully nude|completely nude|fully naked|completely naked|nude|naked|unclothed|undressed|stripped naked|wearing nothing|nothing on|no clothes|clothes removed|clothes off)\b/i;
-const SEX_CLOTHING_DRESS_RE = /\b(?:apron|dress|skirt|shirt|blouse|top|pants|trousers|shorts|jeans|jacket|coat|hoodie|sweater|cardigan|robe|kimono|uniform|lingerie|underwear|bra|panties|thong|bikini|swimsuit|stockings|hosiery|garter|socks|shoes|boots|heels|bodysuit|leotard|corset|gloves)\b/i;
-const SEX_NO_CLOTHING_DRESS_RE = /\b(?:no|without)\s+(?:clothes|clothing|garments?|lingerie|underwear|shoes|hosiery|stockings|apron|dress|skirt|shirt|blouse|top|pants|trousers|shorts|jeans|jacket|coat|hoodie|sweater|cardigan|robe|kimono|uniform|bra|panties|thong|bikini|swimsuit|socks|boots|heels)(?:\s+(?:and|or)\s+(?:clothes|clothing|garments?|lingerie|underwear|shoes|hosiery|stockings|apron|dress|skirt|shirt|blouse|top|pants|trousers|shorts|jeans|jacket|coat|hoodie|sweater|cardigan|robe|kimono|uniform|bra|panties|thong|bikini|swimsuit|socks|boots|heels))*\b/i;
 const CONTENT_MIX = [
   ["dressed", "Одетая"],
   ["lingerie", "Бельё"],
@@ -18,18 +12,53 @@ const CONTENT_MIX = [
   ["sex", "Секс"],
 ];
 const DEFAULT_CONTENT_MIX = { dressed: 20, lingerie: 20, nude: 20, explicit: 20, sex: 20 };
-const CONTENT_LEVEL = { dressed: 0, lingerie: 1, nude: 2, explicit: 3, sex: 4 };
-const CONTENT_PATTERNS = {
-  sex: /penetrat\w*|insert(?:ion|ing)|blowjob|oral sex|sperm|\bcum\b|intercourse|fucking|deep throat|orgasm together|cowgirl|doggy|missionary|thrust\w*|on a man|riding (?:a man|him|partner)|rides? (?:a man|him|partner)|sex with (?:a man|him|partner)|his (?:penis|cock)|penis inside|taking (?:his|a) (?:cock|penis)|face[- ](?:fucking|sitting)|partner['’]s legs/i,
-  explicit: /genitals|fingers inside|\bclit\b|vibrator|sex toy|dildo|masturbat|touching herself|pleasuring herself|\bpussy\b|legs parted|spread wide|genitals exposed|spreading herself|toy along|toy inside|fingering|wand vibrator|bullet vibrator/i,
-  edge: /through the lace|sheer|see-through|peek|slipping|half out|one nipple|single nipple/i,
-  lingerie: /\b(bra|panties|thong|lingerie|bodysuit|bikini|garter|stockings|underwear|brassiere|pantyhose|teddy|basque|crotchless|lingerie set)\b/i,
+const CONTENT_LEVEL = { dressed: 0, lingerie: 1, edge: 1.5, nude: 2, explicit: 3, sex: 4 };
+const META_LEVELS = ["dressed", "lingerie", "edge", "nude", "explicit", "sex"];
+const META_SURFACES = ["bed", "bath", "seat", "table", "window", "wall", "mirror", "floor"];
+const META_FRAMINGS = ["closeup", "medium", "full-body"];
+const META_SCHEMA = {
+  dress: {
+    levels: true,
+    bools: [["undressed", "Undressed / fully nude"]],
+    lists: [],
+  },
+  pose: {
+    levels: true,
+    bools: [
+      ["partner", "Partner pose"],
+      ["solo", "Solo only"],
+      ["pov", "POV pose"],
+      ["explicit_act", "Explicit act"],
+    ],
+    lists: [["needs", "Required surfaces", META_SURFACES]],
+  },
+  location: {
+    levels: false,
+    bools: [["crowd", "Crowd / people present"]],
+    lists: [["provides", "Provided surfaces", META_SURFACES]],
+  },
+  camera: {
+    levels: false,
+    bools: [["pov", "POV camera"]],
+    lists: [],
+    framing: true,
+  },
+  emotion: {
+    levels: false,
+    bools: [
+      ["negative", "Negative emotion"],
+      ["passionate", "Passionate / erotic"],
+      ["morphing", "Face-morphing expression"],
+    ],
+    lists: [],
+  },
 };
 
 let presetLibrary = null;
 let presetLibraryPromise = null;
 let outfitOwners = {};
 let statusTiers = {};
+let presetMeta = {};
 const TIER_FIELDS = new Set(["character", "location", "dress"]);
 const TAG_SKIP_FIELDS = new Set(["style", "negative"]);
 function tierOf(field, name) {
@@ -67,6 +96,7 @@ function loadPresetLibrary() {
         presetLibrary = payload.fields;
         outfitOwners = payload.owners || {};
         statusTiers = payload.tiers || {};
+        presetMeta = payload.meta || {};
         return presetLibrary;
       })
       .catch((error) => {
@@ -222,27 +252,6 @@ function widgetByName(node, name) {
   return node?.widgets?.find((w) => w.name === name);
 }
 
-function contentType(text) {
-  const value = String(text || "").toLowerCase();
-  if (CONTENT_PATTERNS.sex.test(value)) return "sex";
-  if (CONTENT_PATTERNS.explicit.test(value)) return "explicit";
-  if (/hand bra|covering (?:her )?nipples|cover(?:ing)? (?:her )?(?:chest|breasts)|genitals covered|covered by (?:her )?(?:hand|arm|pose)/i.test(value)) return "lingerie";
-  if (/topless|naked body|fully nude|completely naked|both nipples|bare breasts|nipples exposed|nude torso/i.test(value)) return "nude";
-  // In the project taxonomy swimwear is clothed, while the "no underwear"
-  // modifiers describe visible nudity, not standard lingerie.
-  if (/\b(bikini|swimsuit|swimwear|monokini)\b/i.test(value)) return "dressed";
-  if (/(?:no underwear|nothing underneath|nothing else|naked body|bare skin|bare bottom|without underwear|over bare skin)/i.test(value)) return "nude";
-  if (CONTENT_PATTERNS.edge.test(value)) return "lingerie";
-  if (CONTENT_PATTERNS.lingerie.test(value)) return "lingerie";
-  return "dressed";
-}
-
-function combinedContentType(dressText, poseText) {
-  const a = contentType(dressText);
-  const b = contentType(poseText);
-  return CONTENT_LEVEL[a] >= CONTENT_LEVEL[b] ? a : b;
-}
-
 function contentMixPlan(count, mix) {
   const entries = CONTENT_MIX.map(([key]) => [key, Number(mix[key]) || 0]);
   const total = entries.reduce((sum, [, value]) => sum + value, 0);
@@ -345,6 +354,9 @@ function injectPresetStyles() {
 .tsp-preset-edit { display:flex; flex-direction:column; gap:6px; }
 .tsp-preset-edit label { color:#9aa7b1; font-size:11px; }
 .tsp-preset-edit input, .tsp-preset-edit textarea { width:100%; box-sizing:border-box; background:#101519; border:1px solid #4a5d6c; color:inherit; border-radius:3px; padding:4px 5px; font:12px sans-serif; }
+.tsp-preset-edit select { width:100%; box-sizing:border-box; background:#101519; border:1px solid #4a5d6c; color:inherit; border-radius:3px; padding:4px 5px; font:12px sans-serif; }
+.tsp-preset-edit label input[type="checkbox"] { width:auto; margin-right:4px; }
+.tsp-preset-edit .tsp-tag-chips label { display:inline-flex; align-items:center; gap:3px; color:#9cbed4; font-size:11px; cursor:pointer; }
 .tsp-preset-edit textarea { min-height:90px; resize:vertical; }
 .tsp-preset-row.tsp-tag-match { background:#12301e; box-shadow:inset 2px 0 0 #4d9d6b; }
 .tsp-preset-row.tsp-tag-miss { opacity:.5; }
@@ -766,10 +778,6 @@ function installPresetPicker() {
     perspective: ["pov"],
     era: ["vintage", "fantasy"],
   };
-  // Emotions whose wording reshapes the face (cry / anger / disgust / cartoon
-  // shock ...). Randomize must not hand them to a neutral scene: the model then
-  // distorts the face instead of changing only the expression.
-  const MORPHING_EMOTION = /\b(cry|crying|tears?|sad|sob|angry|anger|glare|glower\w*|scowl\w*|sneer\w*|seeth\w*|side[- ]?eye|snarl|disgust|gag|grimace|fear|fright|scared|scow\w*|contempt|distaste|frown|wince|pursed|puffed|duck-face|fish[- ]?face|pucker\w*|pout\w*|cross[- ]?eyed|eye[- ]?roll\w*|rolled (?:her )?eyes|silly face|goofy face|grief|griev\w*|distress\w*|horror|terrified|panic\w*|hysteric\w*|furious|enraged|growl\w*|cartoon|shock|trembl|scream)/i;
   const groupConflicts = (aTags, bTags) => {
     let count = 0;
     for (const members of Object.values(TAG_GROUPS)) {
@@ -797,81 +805,30 @@ function installPresetPicker() {
       return (fields[field] || []).filter((entry) => chosen[entry.name]);
     };
     const tagsOf = (field, name) => tagData?.[field]?.[name] || [];
-    const CROWD_RE = /\b(?:crowd|cosplayers?|guests?|patrons?|audience|spectators?|bystanders?|passers-?by|attendees?|partygoers?)\b/i;
-    const POV_POSE_RE = /\bpov\b|first[- ]person|point of view|view from (?:his|the|above|behind)|from his (?:eyes|waist|hands|shoulders)/i;
-    const POSE_NEED_RULES = [
-      [/\b(?:bed|mattress|sheets?|pillow|blanket|duvet)\b/i, "bed"],
-      [/\b(?:bathtub|bath|shower|sauna)\b/i, "bath"],
-      [/\b(?:couch|sofa|armchair|chair|stool|bench|seat)\b/i, "seat"],
-      [/\b(?:table|counter|worktop|desk|workbench)\b/i, "table"],
-      [/\b(?:windowsill|window sill)\b/i, "window"],
-      [/\b(?:wall|doorframe|doorway)\b/i, "wall"],
-      [/\bmirror\b/i, "mirror"],
-      [/\b(?:floor|rug|carpet|mat)\b/i, "floor"],
-    ];
-    const LOCATION_PROVIDES_RULES = [
-      [/\b(?:bed|bedroom|mattress|hotel room|suite|sheets?|pillow|blanket|couch|sofa)\b/i, "bed"],
-      [/\b(?:bath|bathtub|shower|sauna|spa|pool|water|beach|sea|lake|ocean)\b/i, "bath"],
-      [/\b(?:couch|sofa|chair|armchair|bench|stool|seat|booth|train|bus|car|taxi|theatre|cinema)\b/i, "seat"],
-      [/\b(?:table|counter|worktop|kitchen|bar|cafe|restaurant|office|desk|workbench)\b/i, "table"],
-      [/\b(?:window|windowsill)\b/i, "window"],
-      [/\b(?:wall|corridor|hallway|alley|street|room|studio|loft|lobby)\b/i, "wall"],
-      [/\b(?:mirror|bathroom|dressing room)\b/i, "mirror"],
-      [/\b(?:floor|rug|carpet)\b/i, "floor"],
-    ];
     let character = null;
     let tierCharacter = null;
     const metaCache = new Map();
-
-    const computeMeta = (field, entry) => {
-      const tags = tagsOf(field, entry.name);
-      const text = entry.text || "";
-      const name = entry.name || "";
-      const combined = `${name} ${text}`;
-      const meta = { tags };
-      if (field === "dress") {
-        meta.level = contentType(text);
-        const withoutItems = combined.replace(SEX_NO_CLOTHING_DRESS_RE, "");
-        meta.undressed = SEX_UNDRESSED_DRESS_RE.test(combined)
-          && !SEX_CLOTHING_DRESS_RE.test(withoutItems);
-      } else if (field === "pose") {
-        meta.level = contentType(text);
-        meta.partner = tags.includes("partner") || PARTNER_POSE_RE.test(combined);
-        meta.solo = tags.includes("alone") || SOLO_ONLY_POSE_RE.test(combined);
-        meta.pov = tags.includes("pov") || POV_POSE_RE.test(combined);
-        meta.explicitAct = EXPLICIT_CONTENT_POSE_RE.test(combined)
-          || CONTENT_PATTERNS.explicit.test(text.toLowerCase());
-        meta.needs = POSE_NEED_RULES.filter(([pattern]) => pattern.test(text))
-          .map(([, need]) => need);
-      } else if (field === "location") {
-        meta.crowd = tags.includes("crowd") || CROWD_RE.test(text);
-        const provides = new Set(["floor"]);
-        for (const [pattern, key] of LOCATION_PROVIDES_RULES) {
-          if (pattern.test(text)) provides.add(key);
-        }
-        if (tags.includes("water")) provides.add("bath");
-        if (tags.includes("urban")) provides.add("wall");
-        if (tags.includes("nature") || tags.includes("outdoor")) provides.add("floor");
-        if (tags.includes("indoor")) provides.add("wall");
-        meta.provides = provides;
-      } else if (field === "camera") {
-        meta.pov = tags.includes("pov") || /\bpov\b|first[- ]person|point of view/i.test(combined);
-        meta.framing = tags.includes("closeup") ? "closeup"
-          : tags.includes("full-body") ? "full-body"
-          : /\b(?:close[- ]?up|portrait|headshot)\b/i.test(text) ? "closeup"
-          : /\b(?:wide|full[- ]?body|full body|establishing|panoramic)\b/i.test(text) ? "full-body"
-          : "medium";
-      }
-      return meta;
-    };
     const entryMeta = (field, entry) => {
-      const tags = tagsOf(field, entry.name);
-      const signature = `${entry.text || ""}\u0000${tags.join(",")}`;
       const key = `${field}\u0000${entry.name}`;
       const cached = metaCache.get(key);
-      if (cached && cached.signature === signature) return cached;
-      const meta = computeMeta(field, entry);
-      meta.signature = signature;
+      if (cached) return cached;
+      const raw = presetMeta?.[field]?.[entry.name] || {};
+      const meta = {
+        tags: tagsOf(field, entry.name),
+        level: typeof raw.level === "string" ? raw.level : "dressed",
+        undressed: !!raw.undressed,
+        partner: !!raw.partner,
+        solo: !!raw.solo,
+        pov: !!raw.pov,
+        explicitAct: !!raw.explicit_act,
+        needs: Array.isArray(raw.needs) ? raw.needs : [],
+        crowd: !!raw.crowd,
+        provides: new Set(["floor", ...(Array.isArray(raw.provides) ? raw.provides : [])]),
+        framing: typeof raw.framing === "string" ? raw.framing : "medium",
+        negative: !!raw.negative,
+        passionate: !!raw.passionate,
+        morphing: !!raw.morphing,
+      };
       metaCache.set(key, meta);
       return meta;
     };
@@ -925,10 +882,9 @@ function installPresetPicker() {
       if (field === "emotion") {
         const sexual = sceneTags.has("passionate");
         entries = entries.filter((entry) => {
-          const emotionTags = entryMeta("emotion", entry).tags;
-          const morphing = MORPHING_EMOTION.test(entry.text || "");
-          if (sexual) return !emotionTags.includes("negative") && !morphing;
-          return !morphing && !emotionTags.includes("passionate");
+          const emo = entryMeta("emotion", entry);
+          if (sexual) return !emo.negative && !emo.morphing;
+          return !emo.morphing && !emo.passionate;
         });
       }
       if (field === "pose") {
@@ -1313,6 +1269,14 @@ function installPresetPicker() {
     delete fieldTiers[oldName];
   };
 
+  const updateMetaReferences = (field, oldName, newName) => {
+    const fieldMeta = presetMeta?.[field];
+    if (!fieldMeta || typeof fieldMeta !== "object") return;
+    if (!Object.prototype.hasOwnProperty.call(fieldMeta, oldName)) return;
+    if (newName) fieldMeta[newName] = fieldMeta[oldName];
+    delete fieldMeta[oldName];
+  };
+
   const openPresetEditor = (field, entry) => {
     const overlay = document.createElement("div");
     overlay.className = "tsp-tag-editor";
@@ -1370,6 +1334,14 @@ function installPresetPicker() {
         if (oldName !== payload.name) {
           updateOwnerReferences(field, oldName, payload.name);
           updateTierReferences(field, oldName, payload.name);
+          updateMetaReferences(field, oldName, payload.name);
+        }
+        presetMeta = presetMeta || {};
+        presetMeta[field] = presetMeta[field] || {};
+        if (payload.meta && Object.keys(payload.meta).length) {
+          presetMeta[field][payload.name] = payload.meta;
+        } else {
+          delete presetMeta[field][payload.name];
         }
         entry.name = payload.name;
         entry.text = payload.text;
@@ -1388,6 +1360,151 @@ function installPresetPicker() {
     overlay.onclick = (event) => { if (event.target === overlay) overlay.remove(); };
     document.body.appendChild(overlay);
     nameInput.focus();
+  };
+
+  const metaSummary = (field, entry) => {
+    if (!META_SCHEMA[field]) return "";
+    const meta = presetMeta?.[field]?.[entry.name] || {};
+    const parts = [];
+    if (META_SCHEMA[field].levels && meta.level) parts.push(meta.level);
+    if (field === "dress" && meta.undressed) parts.push("undressed");
+    if (field === "pose") {
+      if (meta.partner) parts.push("partner");
+      if (meta.solo) parts.push("solo");
+      if (meta.pov) parts.push("pov");
+      if (meta.explicit_act) parts.push("explicit act");
+      if (Array.isArray(meta.needs) && meta.needs.length) parts.push(`needs: ${meta.needs.join("/")}`);
+    }
+    if (field === "location") {
+      if (meta.crowd) parts.push("crowd");
+      if (Array.isArray(meta.provides) && meta.provides.length) parts.push(`provides: ${meta.provides.join("/")}`);
+    }
+    if (field === "camera") {
+      if (meta.pov) parts.push("pov");
+      if (meta.framing) parts.push(meta.framing);
+    }
+    if (field === "emotion") {
+      if (meta.negative) parts.push("negative");
+      if (meta.passionate) parts.push("passionate");
+      if (meta.morphing) parts.push("morphing");
+    }
+    return parts.join(" · ");
+  };
+
+  const openMetaEditor = (field, entry) => {
+    const schema = META_SCHEMA[field];
+    if (!schema) return;
+    const current = presetMeta?.[field]?.[entry.name] || {};
+    const overlay = document.createElement("div");
+    overlay.className = "tsp-tag-editor";
+    const box = document.createElement("div");
+    box.className = "tsp-tag-box";
+    const title = document.createElement("h4");
+    title.textContent = `Metadata — ${entry.name}`;
+    const form = document.createElement("div");
+    form.className = "tsp-preset-edit";
+    let levelSelect = null;
+    let framingSelect = null;
+    const boolInputs = {};
+    const listInputs = {};
+    if (schema.levels) {
+      const label = document.createElement("label");
+      label.textContent = "Content level";
+      levelSelect = document.createElement("select");
+      for (const level of META_LEVELS) {
+        const option = document.createElement("option");
+        option.value = level;
+        option.textContent = level;
+        levelSelect.appendChild(option);
+      }
+      levelSelect.value = current.level || "dressed";
+      form.append(label, levelSelect);
+    }
+    if (schema.framing) {
+      const label = document.createElement("label");
+      label.textContent = "Framing";
+      framingSelect = document.createElement("select");
+      for (const framing of META_FRAMINGS) {
+        const option = document.createElement("option");
+        option.value = framing;
+        option.textContent = framing;
+        framingSelect.appendChild(option);
+      }
+      framingSelect.value = current.framing || "medium";
+      form.append(label, framingSelect);
+    }
+    for (const [key, text] of schema.bools || []) {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = !!current[key];
+      boolInputs[key] = input;
+      label.append(input, document.createTextNode(` ${text}`));
+      form.appendChild(label);
+    }
+    for (const [key, titleText, values] of schema.lists || []) {
+      const label = document.createElement("label");
+      label.textContent = titleText;
+      form.appendChild(label);
+      const wrap = document.createElement("div");
+      wrap.className = "tsp-tag-chips";
+      const selected = new Set(Array.isArray(current[key]) ? current[key] : []);
+      const inputs = {};
+      for (const value of values) {
+        const chip = document.createElement("label");
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = selected.has(value);
+        inputs[value] = input;
+        chip.append(input, document.createTextNode(` ${value}`));
+        wrap.appendChild(chip);
+      }
+      listInputs[key] = inputs;
+      form.appendChild(wrap);
+    }
+    const actions = document.createElement("div");
+    actions.className = "tsp-tag-actions";
+    const cancel = document.createElement("button");
+    cancel.className = "cancel";
+    cancel.type = "button";
+    cancel.textContent = "Cancel";
+    cancel.onclick = () => overlay.remove();
+    const save = document.createElement("button");
+    save.type = "button";
+    save.textContent = "Save";
+    save.onclick = async () => {
+      const meta = {};
+      if (levelSelect) meta.level = levelSelect.value;
+      if (framingSelect) meta.framing = framingSelect.value;
+      for (const [key, input] of Object.entries(boolInputs)) meta[key] = input.checked;
+      for (const [key, inputs] of Object.entries(listInputs)) {
+        meta[key] = Object.entries(inputs).filter(([, input]) => input.checked).map(([value]) => value);
+      }
+      save.disabled = true;
+      try {
+        const response = await fetch("/textsepprompt/meta/set", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ field, name: entry.name, meta }),
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "metadata update failed");
+        presetMeta = presetMeta || {};
+        presetMeta[field] = presetMeta[field] || {};
+        presetMeta[field][entry.name] = payload.meta || meta;
+        render();
+        overlay.remove();
+      } catch (error) {
+        alert(`TextSepPrompt: ${error.message}`);
+      } finally {
+        save.disabled = false;
+      }
+    };
+    actions.append(cancel, save);
+    box.append(title, form, actions);
+    overlay.appendChild(box);
+    overlay.onclick = (event) => { if (event.target === overlay) overlay.remove(); };
+    document.body.appendChild(overlay);
   };
 
   const evaluateTags = async () => {
@@ -1810,6 +1927,11 @@ function installPresetPicker() {
           const payload = await response.json();
           if (!response.ok) throw new Error(payload.error || "add failed");
           presets.push({ name: payload.name, text });
+          presetMeta = presetMeta || {};
+          presetMeta[field] = presetMeta[field] || {};
+          if (payload.meta && Object.keys(payload.meta).length) {
+            presetMeta[field][payload.name] = payload.meta;
+          }
           nameInput.value = "";
           textInput.value = "";
           sync();
@@ -1849,7 +1971,9 @@ function installPresetPicker() {
         };
         const name = document.createElement("label");
         name.textContent = entry.name;
-        name.title = tags.length ? `${entry.text}\n\ntags: ${tags.join(", ")}` : entry.text;
+        const metaInfo = metaSummary(field, entry);
+        name.title = [entry.text, tags.length ? `tags: ${tags.join(", ")}` : "tags: (none)",
+                      metaInfo ? `meta: ${metaInfo}` : ""].filter(Boolean).join("\n\n");
         if (field === "character") {
           const badge = document.createElement("span");
           const charValue = entry.value || "Free";
@@ -1951,6 +2075,7 @@ function installPresetPicker() {
             if (state[field] && typeof state[field] === "object") delete state[field][entry.name];
             updateOwnerReferences(field, entry.name, null);
             updateTierReferences(field, entry.name, null);
+            updateMetaReferences(field, entry.name, null);
             sync();
             render();
           } catch (error) {
@@ -1958,7 +2083,21 @@ function installPresetPicker() {
             alert(`TextSepPrompt: ${error.message}`);
           }
         };
+        let metaBtn = null;
+        if (META_SCHEMA[field]) {
+          metaBtn = document.createElement("button");
+          metaBtn.type = "button";
+          metaBtn.className = "tsp-preset-action";
+          metaBtn.textContent = "⚙";
+          metaBtn.title = `Edit metadata${metaInfo ? `: ${metaInfo}` : ""}`;
+          metaBtn.onclick = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            openMetaEditor(field, entry);
+          };
+        }
         actions.append(edit, remove);
+        if (metaBtn) actions.insertBefore(metaBtn, edit);
         row.append(checkbox, name, text, actions);
         if (tierBadge) row.insertBefore(tierBadge, text);
         details.appendChild(row);
